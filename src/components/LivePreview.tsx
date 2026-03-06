@@ -29,10 +29,8 @@ export function LivePreview({ files }: LivePreviewProps) {
     if (!iframeRef.current) return
 
     try {
-      const htmlFile = files.find(f => f.path.endsWith('.html') || f.path === 'index.html')
-      const tsxFiles = files.filter(f => f.path.endsWith('.tsx') || f.path.endsWith('.ts'))
+      const appFile = files.find(f => f.path.includes('App.tsx') || f.path.endsWith('App.tsx'))
       const cssFiles = files.filter(f => f.path.endsWith('.css'))
-      const appFile = files.find(f => f.path.includes('App.tsx'))
 
       if (!appFile) {
         setPreviewStatus('error')
@@ -40,46 +38,22 @@ export function LivePreview({ files }: LivePreviewProps) {
         return
       }
 
-      let htmlContent = htmlFile?.content || `<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Preview</title>
-</head>
-<body>
-    <div id="root"></div>
-</body>
-</html>`
-
       const styleContent = cssFiles.map(f => f.content).join('\n')
       
       const processedCode = processTypescriptForPreview(appFile.content)
 
-      const previewHTML = `
-<!DOCTYPE html>
+      const tailwindStyles = `
+        @import url('https://cdn.jsdelivr.net/npm/tailwindcss@3.4.1/base.min.css');
+      `
+
+      const previewHTML = `<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Preview</title>
-    <script type="importmap">
-    {
-      "imports": {
-        "react": "https://esm.sh/react@19.2.0",
-        "react-dom": "https://esm.sh/react-dom@19.2.0",
-        "react-dom/client": "https://esm.sh/react-dom@19.2.0/client",
-        "react/jsx-runtime": "https://esm.sh/react@19.2.0/jsx-runtime",
-        "@phosphor-icons/react": "https://esm.sh/@phosphor-icons/react@2.1.10",
-        "framer-motion": "https://esm.sh/framer-motion@12.23.25",
-        "clsx": "https://esm.sh/clsx@2.1.1",
-        "tailwind-merge": "https://esm.sh/tailwind-merge@3.4.0"
-      }
-    }
-    </script>
+    <script src="https://cdn.tailwindcss.com"></script>
     <style>
-      ${styleContent}
-      
       * {
         margin: 0;
         padding: 0;
@@ -90,28 +64,41 @@ export function LivePreview({ files }: LivePreviewProps) {
         font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', sans-serif;
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
+        overflow: auto;
       }
       
       #root {
         width: 100%;
         min-height: 100vh;
       }
+
+      ${styleContent}
     </style>
 </head>
 <body>
     <div id="root"></div>
     <script type="module">
-      import React from 'react';
-      import ReactDOM from 'react-dom/client';
+      const { createElement: h, useState, useEffect, useRef, useCallback, useMemo } = await import('https://esm.sh/react@18.2.0');
+      const { createRoot } = await import('https://esm.sh/react-dom@18.2.0/client');
       
-      ${processedCode}
+      const React = { createElement: h, useState, useEffect, useRef, useCallback, useMemo };
+      
+      let App;
       
       try {
-        const root = ReactDOM.createRoot(document.getElementById('root'));
-        root.render(React.createElement(App));
+        ${processedCode}
+        
+        if (typeof App === 'undefined') {
+          throw new Error('App component not found in generated code');
+        }
+        
+        const root = createRoot(document.getElementById('root'));
+        root.render(h(App));
+        
         window.parent.postMessage({ type: 'preview-ready' }, '*');
       } catch (error) {
         console.error('Preview error:', error);
+        document.body.innerHTML = '<div style="padding: 20px; font-family: monospace;"><h2 style="color: #ef4444;">Preview Error</h2><pre style="background: #fee; padding: 15px; border-radius: 8px; margin-top: 10px; white-space: pre-wrap;">' + error.message + '</pre></div>';
         window.parent.postMessage({ 
           type: 'preview-error', 
           error: error.message 
@@ -140,31 +127,53 @@ export function LivePreview({ files }: LivePreviewProps) {
   const processTypescriptForPreview = (code: string): string => {
     let processed = code
 
-    processed = processed.replace(/import\s+.*?from\s+['"]react['"]/g, '')
-    processed = processed.replace(/import\s+.*?from\s+['"]react-dom['"]/g, '')
-    processed = processed.replace(/import\s+.*?from\s+['"]react\/jsx-runtime['"]/g, '')
+    processed = processed.replace(/import\s+React\s*,?\s*{[^}]*}\s+from\s+['"]react['"]\s*;?/g, '')
+    processed = processed.replace(/import\s+React\s+from\s+['"]react['"]\s*;?/g, '')
+    processed = processed.replace(/import\s+{[^}]*}\s+from\s+['"]react['"]\s*;?/g, '')
+    processed = processed.replace(/import\s+.*?from\s+['"]react-dom['"]\s*;?/g, '')
+    processed = processed.replace(/import\s+.*?from\s+['"]react-dom\/client['"]\s*;?/g, '')
+    processed = processed.replace(/import\s+.*?from\s+['"]react\/jsx-runtime['"]\s*;?/g, '')
 
-    processed = processed.replace(/import\s+.*?from\s+['"]@\/components\/ui\/.*?['"]/g, (match) => {
-      return `// ${match} - UI component mock`
+    processed = processed.replace(/import\s+{[^}]*}\s+from\s+['"]@\/components\/ui\/button['"]\s*;?/g, '')
+    processed = processed.replace(/import\s+{[^}]*}\s+from\s+['"]@\/components\/ui\/card['"]\s*;?/g, '')
+    processed = processed.replace(/import\s+{[^}]*}\s+from\s+['"]@\/components\/ui\/input['"]\s*;?/g, '')
+    processed = processed.replace(/import\s+{[^}]*}\s+from\s+['"]@\/components\/ui\/textarea['"]\s*;?/g, '')
+    processed = processed.replace(/import\s+{[^}]*}\s+from\s+['"]@\/components\/ui\/.*?['"]\s*;?/g, '')
+
+    processed = processed.replace(/import\s+.*?from\s+['"]@\/.*?['"]\s*;?/g, '')
+
+    processed = processed.replace(/<Button(\s+[^>]*)?>/g, (match, attrs) => {
+      return `<button${attrs || ''} style="padding: 8px 16px; border-radius: 6px; background: #6366f1; color: white; border: none; cursor: pointer; font-weight: 500;">`
     })
-
-    processed = processed.replace(/import\s+.*?from\s+['"]@\/.*?['"]/g, (match) => {
-      return `// ${match} - Local import`
-    })
-
-    processed = processed.replace(/<Button/g, '<button')
     processed = processed.replace(/<\/Button>/g, '</button>')
-    processed = processed.replace(/<Card([^>]*)>/g, '<div$1 style="border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px;">')
+    
+    processed = processed.replace(/<Card(\s+[^>]*)?>/g, (match, attrs) => {
+      return `<div${attrs || ''} style="border: 1px solid #e5e7eb; border-radius: 12px; padding: 24px; background: white; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">`
+    })
     processed = processed.replace(/<\/Card>/g, '</div>')
-    processed = processed.replace(/<Input/g, '<input')
-    processed = processed.replace(/<\/Input>/g, '')
-    processed = processed.replace(/<Textarea/g, '<textarea')
+    
+    processed = processed.replace(/<Input(\s+[^>]*)?\/>/g, (match, attrs) => {
+      return `<input${attrs || ''} style="padding: 8px 12px; border: 1px solid #e5e7eb; border-radius: 6px; width: 100%;" />`
+    })
+    
+    processed = processed.replace(/<Textarea(\s+[^>]*)?>/g, (match, attrs) => {
+      return `<textarea${attrs || ''} style="padding: 8px 12px; border: 1px solid #e5e7eb; border-radius: 6px; width: 100%; min-height: 100px;">`
+    })
     processed = processed.replace(/<\/Textarea>/g, '</textarea>')
 
     processed = processed.replace(/export\s+default\s+function\s+(\w+)/g, 'function $1')
+    processed = processed.replace(/export\s+default\s+(\w+)/g, 'const App = $1')
 
-    processed = processed.replace(/interface\s+\w+\s*{[^}]*}/g, '')
-    processed = processed.replace(/type\s+\w+\s*=\s*[^;]+;/g, '')
+    processed = processed.replace(/interface\s+\w+\s*{[^}]*}/gs, '')
+    processed = processed.replace(/type\s+\w+\s*=\s*[^;\n]+;?/g, '')
+
+    processed = processed.replace(/const\s+{\s*useState\s*}\s*=\s*React\s*;?/g, 'const { useState } = React;')
+    processed = processed.replace(/const\s+{\s*useEffect\s*}\s*=\s*React\s*;?/g, 'const { useEffect } = React;')
+    processed = processed.replace(/const\s+{\s*useState,\s*useEffect\s*}\s*=\s*React\s*;?/g, 'const { useState, useEffect } = React;')
+
+    if (!processed.includes('const { useState') && processed.includes('useState')) {
+      processed = 'const { useState, useEffect, useRef, useCallback, useMemo } = React;\n\n' + processed
+    }
 
     return processed
   }
