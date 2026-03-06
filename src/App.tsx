@@ -1,5 +1,394 @@
-function App() {
-    return <div></div>
-}
+import { useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { Textarea } from '@/components/ui/textarea'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
+import { Badge } from '@/components/ui/badge'
+import { Separator } from '@/components/ui/separator'
+import { GitBranch, Sparkle, Code, Eye, ClockCounterClockwise, Lightning } from '@phosphor-icons/react'
+import { useKV } from '@github/spark/hooks'
+import { toast } from 'sonner'
+import type { Generation, Suggestion, GitHubUser } from '@/types'
+import { FileTree } from '@/components/FileTree'
+import { CodeViewer } from '@/components/CodeViewer'
+import { SuggestionCard } from '@/components/SuggestionCard'
+import { GenerationHistory } from '@/components/GenerationHistory'
 
-export default App
+export default function App() {
+  const [user, setUser] = useState<GitHubUser | null>(null)
+  const [prompt, setPrompt] = useState('')
+  const [isGenerating, setIsGenerating] = useState(false)
+  const [currentGeneration, setCurrentGeneration] = useState<Generation | null>(null)
+  const [selectedFile, setSelectedFile] = useState<string | null>(null)
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([])
+  const [generations, setGenerations] = useKV<Generation[]>('spark-generations', [])
+  const [activeTab, setActiveTab] = useState('code')
+
+  const handleGitHubConnect = async () => {
+    try {
+      const userData = await window.spark.user()
+      if (!userData) {
+        toast.error('Failed to retrieve user data')
+        return
+      }
+      setUser({
+        login: userData.login,
+        avatar_url: userData.avatarUrl,
+        name: userData.login,
+        email: userData.email
+      })
+      toast.success('Connected to GitHub!')
+    } catch (error) {
+      toast.error('Failed to connect to GitHub')
+    }
+  }
+
+  const generateSuggestions = async (generation: Generation) => {
+    try {
+      const fileList = generation.files.map(f => f.path).join(', ')
+      const promptText = window.spark.llmPrompt`You are analyzing a Spark application that was just generated. 
+      
+The prompt was: "${generation.prompt}"
+      
+The application contains these files: ${fileList}
+
+Generate exactly 3 actionable improvement suggestions for this application. Each suggestion should be:
+- Specific and implementable
+- Add meaningful functionality or polish
+- Be appropriate for the context of the app
+
+Return a JSON object with a single property "suggestions" containing an array of objects with "title" and "description" fields.
+
+Example format:
+{
+  "suggestions": [
+    {"title": "Add data persistence", "description": "Use useKV to save user data between sessions"},
+    {"title": "Add loading states", "description": "Show skeleton loaders while data is being fetched"},
+    {"title": "Improve mobile layout", "description": "Make the interface responsive with better mobile spacing"}
+  ]
+}`
+      
+      const result = await window.spark.llm(promptText, 'gpt-4o-mini', true)
+      const parsed = JSON.parse(result)
+      
+      const mappedSuggestions: Suggestion[] = parsed.suggestions.map((s: { title: string; description: string }, idx: number) => ({
+        id: `${Date.now()}-${idx}`,
+        title: s.title,
+        description: s.description
+      }))
+      
+      setSuggestions(mappedSuggestions)
+    } catch (error) {
+      console.error('Failed to generate suggestions:', error)
+      setSuggestions([
+        { id: '1', title: 'Add animations', description: 'Use framer-motion for smooth transitions' },
+        { id: '2', title: 'Improve accessibility', description: 'Add ARIA labels and keyboard navigation' },
+        { id: '3', title: 'Add error handling', description: 'Implement comprehensive error boundaries' }
+      ])
+    }
+  }
+
+  const handleGenerate = async () => {
+    if (!prompt.trim()) {
+      toast.error('Please enter a prompt')
+      return
+    }
+
+    if (!user) {
+      toast.error('Please connect to GitHub first')
+      return
+    }
+
+    setIsGenerating(true)
+    setSuggestions([])
+
+    try {
+      const generationPromptText = window.spark.llmPrompt`You are an expert at creating Spark applications. Generate a complete, production-ready web application based on this prompt: "${prompt}"
+
+Use the spark-template structure as your base. Generate realistic, working code with:
+- Proper React components using TypeScript
+- shadcn/ui components where appropriate
+- Tailwind for styling with a cohesive theme
+- Proper state management (useState for temporary, useKV for persistent data)
+- Beautiful, modern UI design
+
+Return a JSON object with a single property "files" containing an array of file objects. Each file object should have:
+- path: the file path relative to project root (e.g., "src/App.tsx", "src/components/TodoList.tsx")
+- content: the complete file content
+- language: the language/syntax (e.g., "typescript", "css", "html")
+
+Focus on creating 3-5 essential files for this application. Make it functional and polished.`
+
+      const result = await window.spark.llm(generationPromptText, 'gpt-4o', true)
+      const parsed = JSON.parse(result)
+
+      const generation: Generation = {
+        id: Date.now().toString(),
+        prompt,
+        files: parsed.files || [],
+        timestamp: Date.now()
+      }
+
+      setCurrentGeneration(generation)
+      setGenerations(prev => [generation, ...(prev || [])])
+      
+      if (generation.files.length > 0) {
+        setSelectedFile(generation.files[0].path)
+      }
+
+      await generateSuggestions(generation)
+      
+      toast.success('Application generated successfully!')
+    } catch (error) {
+      console.error('Generation error:', error)
+      toast.error('Failed to generate application')
+    } finally {
+      setIsGenerating(false)
+    }
+  }
+
+  const handleApplySuggestion = async (suggestion: Suggestion) => {
+    if (!currentGeneration) return
+
+    setIsGenerating(true)
+    const newPrompt = `${currentGeneration.prompt}\n\nImprovement: ${suggestion.title} - ${suggestion.description}`
+    setPrompt(newPrompt)
+
+    try {
+      const generationPromptText = window.spark.llmPrompt`You are improving an existing Spark application. 
+
+Original prompt: "${currentGeneration.prompt}"
+
+Improvement requested: ${suggestion.title} - ${suggestion.description}
+
+Current files:
+${currentGeneration.files.map(f => `${f.path}:\n${f.content.substring(0, 500)}...`).join('\n\n')}
+
+Generate an updated version with this improvement applied. Return a JSON object with a "files" property containing the updated file array.`
+
+      const result = await window.spark.llm(generationPromptText, 'gpt-4o', true)
+      const parsed = JSON.parse(result)
+
+      const generation: Generation = {
+        id: Date.now().toString(),
+        prompt: newPrompt,
+        files: parsed.files || [],
+        timestamp: Date.now()
+      }
+
+      setCurrentGeneration(generation)
+      setGenerations(prev => [generation, ...(prev || [])])
+      
+      await generateSuggestions(generation)
+      
+      toast.success('Improvement applied!')
+    } catch (error) {
+      console.error('Error applying suggestion:', error)
+      toast.error('Failed to apply improvement')
+    } finally {
+      setIsGenerating(false)
+    }
+  }
+
+  const handleViewGeneration = (generation: Generation) => {
+    setCurrentGeneration(generation)
+    setPrompt(generation.prompt)
+    if (generation.files.length > 0) {
+      setSelectedFile(generation.files[0].path)
+    }
+    setActiveTab('code')
+  }
+
+  if (!user) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4">
+        <Card className="w-full max-w-md p-8 text-center space-y-6 glow-accent">
+          <div className="flex justify-center">
+            <div className="w-16 h-16 bg-accent rounded-full flex items-center justify-center">
+              <Sparkle size={32} weight="duotone" className="text-accent-foreground" />
+            </div>
+          </div>
+          <div className="space-y-2">
+            <h1 className="text-3xl font-bold tracking-tight">Spark</h1>
+            <p className="text-muted-foreground">
+              AI-powered application generator
+            </p>
+          </div>
+          <Button 
+            onClick={handleGitHubConnect} 
+            className="w-full gradient-accent"
+            size="lg"
+          >
+            <GitBranch size={20} weight="bold" className="mr-2" />
+            Connect GitHub
+          </Button>
+        </Card>
+      </div>
+    )
+  }
+
+  return (
+    <div className="min-h-screen flex flex-col">
+      <header className="border-b border-border bg-card/50 backdrop-blur-sm sticky top-0 z-10">
+        <div className="container mx-auto px-4 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 bg-accent rounded-lg flex items-center justify-center">
+              <Sparkle size={24} weight="duotone" className="text-accent-foreground" />
+            </div>
+            <h1 className="text-xl font-bold tracking-tight">Spark</h1>
+          </div>
+          <div className="flex items-center gap-3">
+            <Avatar>
+              <AvatarImage src={user.avatar_url} alt={user.login} />
+              <AvatarFallback>{user.login[0].toUpperCase()}</AvatarFallback>
+            </Avatar>
+            <span className="text-sm font-medium">{user.login}</span>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 container mx-auto px-4 py-6 space-y-6">
+        <Card className="p-6 space-y-4">
+          <div className="space-y-2">
+            <label className="text-sm font-medium tracking-wide uppercase text-muted-foreground">
+              Describe your application
+            </label>
+            <Textarea
+              id="prompt-input"
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              placeholder="Build a todo list app with categories and due dates..."
+              className="min-h-[120px] resize-none text-base"
+              disabled={isGenerating}
+            />
+          </div>
+          <Button 
+            onClick={handleGenerate}
+            disabled={isGenerating || !prompt.trim()}
+            className="w-full gradient-accent"
+            size="lg"
+          >
+            {isGenerating ? (
+              <>
+                <div className="w-5 h-5 border-2 border-accent-foreground/20 border-t-accent-foreground rounded-full animate-spin mr-2" />
+                Generating...
+              </>
+            ) : (
+              <>
+                <Sparkle size={20} weight="bold" className="mr-2" />
+                Generate Application
+              </>
+            )}
+          </Button>
+        </Card>
+
+        {suggestions.length > 0 && (
+          <div className="space-y-4">
+            <div className="flex items-center gap-2">
+              <Lightning size={20} weight="fill" className="text-accent" />
+              <h2 className="text-lg font-semibold">Suggested Improvements</h2>
+            </div>
+            <div className="grid md:grid-cols-3 gap-4">
+              {suggestions.map(suggestion => (
+                <SuggestionCard
+                  key={suggestion.id}
+                  suggestion={suggestion}
+                  onApply={handleApplySuggestion}
+                  disabled={isGenerating}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {currentGeneration && (
+          <Tabs value={activeTab} onValueChange={setActiveTab}>
+            <TabsList className="grid w-full max-w-md grid-cols-3">
+              <TabsTrigger value="code">
+                <Code size={18} weight="duotone" className="mr-2" />
+                Code
+              </TabsTrigger>
+              <TabsTrigger value="preview">
+                <Eye size={18} weight="duotone" className="mr-2" />
+                Preview
+              </TabsTrigger>
+              <TabsTrigger value="history">
+                <ClockCounterClockwise size={18} weight="duotone" className="mr-2" />
+                History
+              </TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="code" className="mt-6">
+              <Card className="overflow-hidden">
+                <div className="grid md:grid-cols-[300px,1fr] divide-x divide-border">
+                  <div className="bg-card/50">
+                    <div className="p-4 border-b border-border">
+                      <h3 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground">
+                        Files
+                      </h3>
+                    </div>
+                    <ScrollArea className="h-[600px]">
+                      <FileTree
+                        files={currentGeneration.files}
+                        selectedFile={selectedFile}
+                        onSelectFile={setSelectedFile}
+                      />
+                    </ScrollArea>
+                  </div>
+                  <div>
+                    {selectedFile ? (
+                      <CodeViewer
+                        file={currentGeneration.files.find(f => f.path === selectedFile)!}
+                      />
+                    ) : (
+                      <div className="h-[600px] flex items-center justify-center text-muted-foreground">
+                        Select a file to view its contents
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </Card>
+            </TabsContent>
+
+            <TabsContent value="preview" className="mt-6">
+              <Card className="p-8 min-h-[400px] flex items-center justify-center">
+                <div className="text-center space-y-4">
+                  <Eye size={64} weight="duotone" className="mx-auto text-muted-foreground" />
+                  <div className="space-y-2">
+                    <h3 className="text-xl font-semibold">Preview Coming Soon</h3>
+                    <p className="text-muted-foreground max-w-md">
+                      Live preview functionality will be available in a future update.
+                      For now, copy the generated code to test your application.
+                    </p>
+                  </div>
+                </div>
+              </Card>
+            </TabsContent>
+
+            <TabsContent value="history" className="mt-6">
+              <GenerationHistory
+                generations={generations || []}
+                onSelect={handleViewGeneration}
+                currentId={currentGeneration.id}
+              />
+            </TabsContent>
+          </Tabs>
+        )}
+
+        {!currentGeneration && !isGenerating && (
+          <Card className="p-12 text-center space-y-4">
+            <Sparkle size={64} weight="duotone" className="mx-auto text-muted-foreground animate-pulse-glow" />
+            <div className="space-y-2">
+              <h3 className="text-xl font-semibold">Ready to create</h3>
+              <p className="text-muted-foreground max-w-md mx-auto">
+                Enter a description above and click Generate to create your application with AI
+              </p>
+            </div>
+          </Card>
+        )}
+      </main>
+    </div>
+  )
+}
