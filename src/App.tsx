@@ -15,6 +15,7 @@ import { FileTree } from '@/components/FileTree'
 import { CodeViewer } from '@/components/CodeViewer'
 import { SuggestionCard } from '@/components/SuggestionCard'
 import { GenerationHistory } from '@/components/GenerationHistory'
+import { LivePreview } from '@/components/LivePreview'
 
 export default function App() {
   const [user, setUser] = useState<GitHubUser | null>(null)
@@ -353,17 +354,8 @@ Generate an updated version with this improvement applied. Return a JSON object 
             </TabsContent>
 
             <TabsContent value="preview" className="mt-6">
-              <Card className="p-8 min-h-[400px] flex items-center justify-center">
-                <div className="text-center space-y-4">
-                  <Eye size={64} weight="duotone" className="mx-auto text-muted-foreground" />
-                  <div className="space-y-2">
-                    <h3 className="text-xl font-semibold">Preview Coming Soon</h3>
-                    <p className="text-muted-foreground max-w-md">
-                      Live preview functionality will be available in a future update.
-                      For now, copy the generated code to test your application.
-                    </p>
-                  </div>
-                </div>
+              <Card className="overflow-hidden h-[700px]">
+                <LivePreview files={currentGeneration.files} />
               </Card>
             </TabsContent>
 

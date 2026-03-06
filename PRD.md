@@ -33,6 +33,13 @@ This is a sophisticated development tool that requires GitHub OAuth integration,
 - **Progression**: Generation completes → Show file tree → Click file → View syntax-highlighted code → Switch between files
 - **Success criteria**: All files are viewable, properly formatted, and organized logically
 
+### Live Preview
+- **Functionality**: Render generated applications in real-time within an isolated iframe sandbox
+- **Purpose**: Allow users to immediately see and interact with their generated application
+- **Trigger**: When user switches to Preview tab after generation
+- **Progression**: Click Preview tab → Load application in iframe → Interact with live app → Refresh if needed
+- **Success criteria**: Generated React applications render correctly, user can interact with preview, errors are displayed clearly
+
 ### AI Improvement Suggestions
 - **Functionality**: Analyze generated application and provide 3-5 contextual suggestions for enhancements
 - **Purpose**: Guide users to iteratively improve their application
@@ -57,6 +64,9 @@ This is a sophisticated development tool that requires GitHub OAuth integration,
 - **Network Issues**: Auto-retry failed requests with exponential backoff, show connection status
 - **Empty States**: Show helpful onboarding for first-time users with example prompts
 - **Suggestion Failures**: If AI cannot generate suggestions, fall back to generic improvement ideas
+- **Preview Failures**: Display clear error messages when preview cannot render, with refresh option
+- **Missing Dependencies**: Preview system uses CDN imports for React and common libraries to avoid bundling issues
+- **Complex Applications**: Preview may have limitations with advanced features like routing or complex state management
 
 ## Design Direction
 
