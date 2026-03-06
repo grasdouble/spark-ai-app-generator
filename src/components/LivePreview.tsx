@@ -30,6 +30,11 @@ export function LivePreview({ files }: LivePreviewProps) {
 
     try {
       const appFile = files.find(f => f.path.includes('App.tsx') || f.path.endsWith('App.tsx'))
+      const componentFiles = files.filter(f => 
+        f.path.endsWith('.tsx') && 
+        !f.path.includes('App.tsx') &&
+        f.path.includes('components')
+      )
       const cssFiles = files.filter(f => f.path.endsWith('.css'))
 
       if (!appFile) {
@@ -40,11 +45,11 @@ export function LivePreview({ files }: LivePreviewProps) {
 
       const styleContent = cssFiles.map(f => f.content).join('\n')
       
-      const processedCode = processTypescriptForPreview(appFile.content)
-
-      const tailwindStyles = `
-        @import url('https://cdn.jsdelivr.net/npm/tailwindcss@3.4.1/base.min.css');
-      `
+      const allComponentCode = componentFiles
+        .map(f => processTypescriptForPreview(f.content))
+        .join('\n\n')
+      
+      const appCode = processTypescriptForPreview(appFile.content)
 
       const previewHTML = `<!DOCTYPE html>
 <html lang="en">
@@ -88,14 +93,15 @@ export function LivePreview({ files }: LivePreviewProps) {
           const { useState, useEffect, useRef, useCallback, useMemo } = React;
           const { createRoot } = ReactDOM;
           
-          ${processedCode}
+          ${allComponentCode}
+          
+          ${appCode}
           
           const AppComponent = window.__DefaultComponent__ || 
-                               (typeof App !== 'undefined' ? App : null) || 
-                               (typeof LandingPage !== 'undefined' ? LandingPage : null);
+                               (typeof App !== 'undefined' ? App : null);
           
           if (!AppComponent) {
-            throw new Error('No component found in generated code. Make sure to export a default component or define an App component.');
+            throw new Error('No App component found. Make sure to export a default component or define an App component.');
           }
           
           const root = createRoot(document.getElementById('root'));
