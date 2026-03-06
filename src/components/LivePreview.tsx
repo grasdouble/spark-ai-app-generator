@@ -140,6 +140,10 @@ export function LivePreview({ files }: LivePreviewProps) {
   const processTypescriptForPreview = (code: string): string => {
     let processed = code
 
+    processed = processed.replace(/import\s+.*?from\s+['"]react['"]/g, '')
+    processed = processed.replace(/import\s+.*?from\s+['"]react-dom['"]/g, '')
+    processed = processed.replace(/import\s+.*?from\s+['"]react\/jsx-runtime['"]/g, '')
+
     processed = processed.replace(/import\s+.*?from\s+['"]@\/components\/ui\/.*?['"]/g, (match) => {
       return `// ${match} - UI component mock`
     })
