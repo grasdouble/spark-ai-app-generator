@@ -7,7 +7,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
-import { GitBranch, Sparkle, Code, Eye, ClockCounterClockwise, Lightning } from '@phosphor-icons/react'
+import { GitBranch, Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal } from '@phosphor-icons/react'
 import { useKV } from '@github/spark/hooks'
 import { toast } from 'sonner'
 import type { Generation, Suggestion, GitHubUser } from '@/types'
@@ -306,7 +306,7 @@ Generate an updated version with this improvement applied. Return a JSON object 
 
         {currentGeneration && (
           <Tabs value={activeTab} onValueChange={setActiveTab}>
-            <TabsList className="grid w-full max-w-md grid-cols-3">
+            <TabsList className="grid w-full max-w-2xl grid-cols-4">
               <TabsTrigger value="code">
                 <Code size={18} weight="duotone" className="mr-2" />
                 Code
@@ -314,6 +314,10 @@ Generate an updated version with this improvement applied. Return a JSON object 
               <TabsTrigger value="preview">
                 <Eye size={18} weight="duotone" className="mr-2" />
                 Preview
+              </TabsTrigger>
+              <TabsTrigger value="split">
+                <SplitHorizontal size={18} weight="duotone" className="mr-2" />
+                Split
               </TabsTrigger>
               <TabsTrigger value="history">
                 <ClockCounterClockwise size={18} weight="duotone" className="mr-2" />
@@ -323,14 +327,14 @@ Generate an updated version with this improvement applied. Return a JSON object 
 
             <TabsContent value="code" className="mt-6">
               <Card className="overflow-hidden">
-                <div className="grid md:grid-cols-[300px,1fr] divide-x divide-border">
+                <div className="grid md:grid-cols-[300px,1fr] divide-x divide-border h-[700px]">
                   <div className="bg-card/50">
                     <div className="p-4 border-b border-border">
                       <h3 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground">
                         Files
                       </h3>
                     </div>
-                    <ScrollArea className="h-[600px]">
+                    <ScrollArea className="h-[calc(700px-57px)]">
                       <FileTree
                         files={currentGeneration.files}
                         selectedFile={selectedFile}
@@ -338,13 +342,13 @@ Generate an updated version with this improvement applied. Return a JSON object 
                       />
                     </ScrollArea>
                   </div>
-                  <div>
+                  <div className="overflow-hidden">
                     {selectedFile ? (
                       <CodeViewer
                         file={currentGeneration.files.find(f => f.path === selectedFile)!}
                       />
                     ) : (
-                      <div className="h-[600px] flex items-center justify-center text-muted-foreground">
+                      <div className="h-full flex items-center justify-center text-muted-foreground">
                         Select a file to view its contents
                       </div>
                     )}
@@ -357,6 +361,52 @@ Generate an updated version with this improvement applied. Return a JSON object 
               <Card className="overflow-hidden h-[700px]">
                 <LivePreview files={currentGeneration.files} />
               </Card>
+            </TabsContent>
+
+            <TabsContent value="split" className="mt-6">
+              <div className="grid lg:grid-cols-2 gap-4 h-[700px]">
+                <Card className="overflow-hidden flex flex-col">
+                  <div className="flex items-center justify-between p-4 border-b border-border bg-card/50">
+                    <h3 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground flex items-center gap-2">
+                      <Code size={18} weight="duotone" />
+                      Code
+                    </h3>
+                  </div>
+                  <div className="flex-1 grid grid-rows-[auto,1fr] overflow-hidden">
+                    <div className="border-b border-border">
+                      <ScrollArea className="max-h-[200px]">
+                        <FileTree
+                          files={currentGeneration.files}
+                          selectedFile={selectedFile}
+                          onSelectFile={setSelectedFile}
+                        />
+                      </ScrollArea>
+                    </div>
+                    <div className="overflow-hidden">
+                      {selectedFile ? (
+                        <CodeViewer
+                          file={currentGeneration.files.find(f => f.path === selectedFile)!}
+                        />
+                      ) : (
+                        <div className="h-full flex items-center justify-center text-muted-foreground">
+                          Select a file to view its contents
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </Card>
+                <Card className="overflow-hidden">
+                  <div className="flex items-center justify-between p-4 border-b border-border bg-card/50">
+                    <h3 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground flex items-center gap-2">
+                      <Eye size={18} weight="duotone" />
+                      Preview
+                    </h3>
+                  </div>
+                  <div className="h-[calc(700px-57px)]">
+                    <LivePreview files={currentGeneration.files} />
+                  </div>
+                </Card>
+              </div>
             </TabsContent>
 
             <TabsContent value="history" className="mt-6">

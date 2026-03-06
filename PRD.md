@@ -40,6 +40,13 @@ This is a sophisticated development tool that requires GitHub OAuth integration,
 - **Progression**: Click Preview tab → Load application in iframe → Interact with live app → Refresh if needed
 - **Success criteria**: Generated React applications render correctly, user can interact with preview, errors are displayed clearly
 
+### Split-Screen View
+- **Functionality**: Display code and live preview side-by-side in a unified view
+- **Purpose**: Enable simultaneous code review and preview interaction for efficient development workflow
+- **Trigger**: When user switches to Split tab after generation
+- **Progression**: Click Split tab → View code on left, preview on right → Select files to view → Interact with preview while viewing code
+- **Success criteria**: Both panels are visible and functional, file selection updates code view while preview remains interactive
+
 ### AI Improvement Suggestions
 - **Functionality**: Analyze generated application and provide 3-5 contextual suggestions for enhancements
 - **Purpose**: Guide users to iteratively improve their application
@@ -151,3 +158,4 @@ Animations should feel snappy and intelligent, reinforcing the sense of AI worki
   - Full-width prompt input with floating generate button
   - Suggestion cards in vertical scroll instead of grid
   - Collapsible sections for better space management
+  - Split view converts to vertical stack on mobile with code panel on top
