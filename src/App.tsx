@@ -7,7 +7,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
-import { GitBranch, Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal } from '@phosphor-icons/react'
+import { GitBranch, Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal, DownloadSimple } from '@phosphor-icons/react'
 import { useKV } from '@github/spark/hooks'
 import { toast } from 'sonner'
 import type { Generation, Suggestion, GitHubUser } from '@/types'
@@ -16,6 +16,7 @@ import { CodeViewer } from '@/components/CodeViewer'
 import { SuggestionCard } from '@/components/SuggestionCard'
 import { GenerationHistory } from '@/components/GenerationHistory'
 import { LivePreview } from '@/components/LivePreview'
+import { exportAsZip } from '@/lib/export'
 
 export default function App() {
   const [user, setUser] = useState<GitHubUser | null>(null)
@@ -202,6 +203,18 @@ Generate an updated version with this improvement applied. Return a JSON object 
     setActiveTab('code')
   }
 
+  const handleExport = async () => {
+    if (!currentGeneration) return
+
+    try {
+      await exportAsZip(currentGeneration)
+      toast.success('Application exported successfully!')
+    } catch (error) {
+      console.error('Export error:', error)
+      toast.error('Failed to export application')
+    }
+  }
+
   if (!user) {
     return (
       <div className="min-h-screen flex items-center justify-center p-4">
@@ -306,24 +319,34 @@ Generate an updated version with this improvement applied. Return a JSON object 
 
         {currentGeneration && (
           <Tabs value={activeTab} onValueChange={setActiveTab}>
-            <TabsList className="grid w-full max-w-2xl grid-cols-4">
-              <TabsTrigger value="code">
-                <Code size={18} weight="duotone" className="mr-2" />
-                Code
-              </TabsTrigger>
-              <TabsTrigger value="preview">
-                <Eye size={18} weight="duotone" className="mr-2" />
-                Preview
-              </TabsTrigger>
-              <TabsTrigger value="split">
-                <SplitHorizontal size={18} weight="duotone" className="mr-2" />
-                Split
-              </TabsTrigger>
-              <TabsTrigger value="history">
-                <ClockCounterClockwise size={18} weight="duotone" className="mr-2" />
-                History
-              </TabsTrigger>
-            </TabsList>
+            <div className="flex items-center justify-between mb-4">
+              <TabsList className="grid w-full max-w-2xl grid-cols-4">
+                <TabsTrigger value="code">
+                  <Code size={18} weight="duotone" className="mr-2" />
+                  Code
+                </TabsTrigger>
+                <TabsTrigger value="preview">
+                  <Eye size={18} weight="duotone" className="mr-2" />
+                  Preview
+                </TabsTrigger>
+                <TabsTrigger value="split">
+                  <SplitHorizontal size={18} weight="duotone" className="mr-2" />
+                  Split
+                </TabsTrigger>
+                <TabsTrigger value="history">
+                  <ClockCounterClockwise size={18} weight="duotone" className="mr-2" />
+                  History
+                </TabsTrigger>
+              </TabsList>
+              <Button 
+                onClick={handleExport}
+                variant="outline"
+                className="ml-4"
+              >
+                <DownloadSimple size={18} weight="bold" className="mr-2" />
+                Export ZIP
+              </Button>
+            </div>
 
             <TabsContent value="code" className="mt-6">
               <Card className="overflow-hidden">

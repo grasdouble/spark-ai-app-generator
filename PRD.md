@@ -55,11 +55,18 @@ This is a sophisticated development tool that requires GitHub OAuth integration,
 - **Success criteria**: Suggestions are relevant, actionable, and actually improve the application when applied
 
 ### Generation History
-- **Functionality**: Store and display previous generations with ability to view/restore
-- **Purpose**: Allow users to iterate without losing previous versions
+- **Functionality**: Store and display previous generations with ability to view/restore/export
+- **Purpose**: Allow users to iterate without losing previous versions and export any generation
 - **Trigger**: User opens history panel or views "Versions" tab
-- **Progression**: Open history → See list of generations with timestamps → Click to preview → Restore if desired
-- **Success criteria**: Can access any previous generation and see what prompt created it
+- **Progression**: Open history → See list of generations with timestamps → Click to preview → Restore if desired → Export as ZIP
+- **Success criteria**: Can access any previous generation, see what prompt created it, and download it as a ZIP file
+
+### Export to ZIP
+- **Functionality**: Download any generated application as a ZIP file containing all source files
+- **Purpose**: Enable users to extract their generated applications for local development or deployment
+- **Trigger**: User clicks "Export ZIP" button on current generation or individual export buttons in history
+- **Progression**: Click Export ZIP → Application packages all files → Browser downloads ZIP with timestamped filename
+- **Success criteria**: ZIP file contains all generated files with proper directory structure, can be extracted and used locally
 
 ## Edge Case Handling
 
@@ -74,6 +81,8 @@ This is a sophisticated development tool that requires GitHub OAuth integration,
 - **Preview Failures**: Display clear error messages when preview cannot render, with refresh option
 - **Missing Dependencies**: Preview system uses CDN imports for React and common libraries to avoid bundling issues
 - **Complex Applications**: Preview may have limitations with advanced features like routing or complex state management
+- **Export Failures**: Handle errors during ZIP generation gracefully with error toast notifications
+- **Large File Exports**: JSZip handles compression asynchronously to prevent UI blocking on large applications
 
 ## Design Direction
 
@@ -145,6 +154,7 @@ Animations should feel snappy and intelligent, reinforcing the sense of AI worki
   - `File` and `Folder` for file tree
   - `ArrowClockwise` for regeneration
   - `Lightning` for quick actions
+  - `DownloadSimple` for export to ZIP functionality
 
 - **Spacing**: 
   - Container padding: p-6 (desktop), p-4 (mobile)

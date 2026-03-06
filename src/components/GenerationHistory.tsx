@@ -2,9 +2,11 @@ import { Card } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { ClockCounterClockwise, File } from '@phosphor-icons/react'
+import { ClockCounterClockwise, File, DownloadSimple } from '@phosphor-icons/react'
 import type { Generation } from '@/types'
 import { format } from 'date-fns'
+import { exportAsZip } from '@/lib/export'
+import { toast } from 'sonner'
 
 interface GenerationHistoryProps {
   generations: Generation[]
@@ -13,6 +15,17 @@ interface GenerationHistoryProps {
 }
 
 export function GenerationHistory({ generations, onSelect, currentId }: GenerationHistoryProps) {
+  const handleExport = async (e: React.MouseEvent, generation: Generation) => {
+    e.stopPropagation()
+    try {
+      await exportAsZip(generation)
+      toast.success('Application exported successfully!')
+    } catch (error) {
+      console.error('Export error:', error)
+      toast.error('Failed to export application')
+    }
+  }
+
   if (generations.length === 0) {
     return (
       <Card className="p-12 text-center space-y-4">
@@ -33,12 +46,14 @@ export function GenerationHistory({ generations, onSelect, currentId }: Generati
         {generations.map((generation) => (
           <Card
             key={generation.id}
-            className={`p-5 space-y-3 cursor-pointer transition-all hover:border-accent/50 ${
+            className={`p-5 space-y-3 transition-all hover:border-accent/50 ${
               currentId === generation.id ? 'border-accent' : ''
             }`}
-            onClick={() => onSelect(generation)}
           >
-            <div className="flex items-start justify-between gap-4">
+            <div 
+              className="flex items-start justify-between gap-4 cursor-pointer"
+              onClick={() => onSelect(generation)}
+            >
               <div className="flex-1 min-w-0">
                 <p className="font-medium leading-tight line-clamp-2 mb-2">
                   {generation.prompt}
@@ -52,11 +67,21 @@ export function GenerationHistory({ generations, onSelect, currentId }: Generati
                   <time>{format(generation.timestamp, 'MMM d, h:mm a')}</time>
                 </div>
               </div>
-              {currentId === generation.id && (
-                <Badge variant="default" className="bg-accent text-accent-foreground">
-                  Current
-                </Badge>
-              )}
+              <div className="flex items-center gap-2">
+                {currentId === generation.id && (
+                  <Badge variant="default" className="bg-accent text-accent-foreground">
+                    Current
+                  </Badge>
+                )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={(e) => handleExport(e, generation)}
+                  className="shrink-0"
+                >
+                  <DownloadSimple size={16} weight="bold" />
+                </Button>
+              </div>
             </div>
           </Card>
         ))}
