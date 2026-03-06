@@ -53,6 +53,7 @@ export function LivePreview({ files }: LivePreviewProps) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Preview</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
     <style>
       * {
         margin: 0;
@@ -77,38 +78,41 @@ export function LivePreview({ files }: LivePreviewProps) {
 </head>
 <body>
     <div id="root"></div>
-    <script type="module">
-      let App;
-      
-      try {
-        const ReactModule = await import('https://esm.sh/react@18.2.0');
-        const ReactDOMModule = await import('https://esm.sh/react-dom@18.2.0/client');
-        
-        const { createElement: h, useState, useEffect, useRef, useCallback, useMemo, Fragment } = ReactModule;
-        const { createRoot } = ReactDOMModule;
-        
-        ${processedCode}
-        
-        if (typeof App === 'undefined') {
-          throw new Error('App component not found in generated code');
+    
+    <script type="text/babel" data-type="module">
+      (async () => {
+        try {
+          const React = await import('https://esm.sh/react@18.2.0');
+          const ReactDOM = await import('https://esm.sh/react-dom@18.2.0/client');
+          
+          const { useState, useEffect, useRef, useCallback, useMemo } = React;
+          const { createRoot } = ReactDOM;
+          
+          ${processedCode}
+          
+          const AppComponent = typeof App !== 'undefined' ? App : (typeof LandingPage !== 'undefined' ? LandingPage : null);
+          
+          if (!AppComponent) {
+            throw new Error('No App or LandingPage component found in generated code');
+          }
+          
+          const root = createRoot(document.getElementById('root'));
+          root.render(<AppComponent />);
+          
+          window.parent.postMessage({ type: 'preview-ready' }, '*');
+        } catch (error) {
+          console.error('Preview error:', error);
+          const errorStack = error.stack || error.message;
+          document.body.innerHTML = \`<div style="padding: 20px; font-family: monospace; background: #1e1e1e; color: #fff; height: 100vh; overflow: auto;">
+            <h2 style="color: #ef4444; margin-bottom: 16px;">Preview Error</h2>
+            <pre style="background: #2d2d2d; padding: 15px; border-radius: 8px; white-space: pre-wrap; line-height: 1.5; color: #fca5a5;">\${errorStack}</pre>
+          </div>\`;
+          window.parent.postMessage({ 
+            type: 'preview-error', 
+            error: error.message 
+          }, '*');
         }
-        
-        const root = createRoot(document.getElementById('root'));
-        root.render(h(App));
-        
-        window.parent.postMessage({ type: 'preview-ready' }, '*');
-      } catch (error) {
-        console.error('Preview error:', error);
-        const errorStack = error.stack || error.message;
-        document.body.innerHTML = \`<div style="padding: 20px; font-family: monospace; background: #1e1e1e; color: #fff; height: 100vh; overflow: auto;">
-          <h2 style="color: #ef4444; margin-bottom: 16px;">Preview Error</h2>
-          <pre style="background: #2d2d2d; padding: 15px; border-radius: 8px; white-space: pre-wrap; line-height: 1.5; color: #fca5a5;">\${errorStack}</pre>
-        </div>\`;
-        window.parent.postMessage({ 
-          type: 'preview-error', 
-          error: error.message 
-        }, '*');
-      }
+      })();
     </script>
 </body>
 </html>`
@@ -152,8 +156,8 @@ export function LivePreview({ files }: LivePreviewProps) {
     
     processed = processed.replace(/<(\w+)(\s+[^>]*)?\s*:\s*\w+/g, '<$1$2')
 
-    processed = processed.replace(/export\s+default\s+function\s+(\w+)/g, 'App = function $1')
-    processed = processed.replace(/export\s+default\s+(\w+)/g, 'App = $1')
+    processed = processed.replace(/export\s+default\s+function\s+(\w+)/g, 'function $1')
+    processed = processed.replace(/export\s+default\s+/g, '')
     processed = processed.replace(/export\s+function\s+(\w+)/g, 'function $1')
     processed = processed.replace(/export\s+const\s+(\w+)/g, 'const $1')
 
