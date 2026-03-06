@@ -116,20 +116,41 @@ Use the spark-template structure as your base. Generate realistic, working code 
 - Proper state management (useState for temporary, useKV for persistent data)
 - Beautiful, modern UI design
 
-Return a JSON object with a single property "files" containing an array of file objects. Each file object should have:
-- path: the file path relative to project root (e.g., "src/App.tsx", "src/components/TodoList.tsx")
-- content: the complete file content
-- language: the language/syntax (e.g., "typescript", "css", "html")
+Return ONLY valid JSON (no markdown, no code blocks) with this exact structure:
+{
+  "files": [
+    {
+      "path": "src/App.tsx",
+      "content": "the complete file content here",
+      "language": "typescript"
+    }
+  ]
+}
 
 Focus on creating 3-5 essential files for this application. Make it functional and polished.`
 
       const result = await window.spark.llm(generationPromptText, 'gpt-4o', true)
-      const parsed = JSON.parse(result)
+      
+      if (!result || result.trim() === '') {
+        throw new Error('Empty response from LLM')
+      }
+
+      let parsed
+      try {
+        parsed = JSON.parse(result)
+      } catch (parseError) {
+        console.error('JSON parse error. Raw result:', result)
+        throw new Error('Invalid JSON response from LLM')
+      }
+
+      if (!parsed.files || !Array.isArray(parsed.files)) {
+        throw new Error('Invalid response format: missing files array')
+      }
 
       const generation: Generation = {
         id: Date.now().toString(),
         prompt,
-        files: parsed.files || [],
+        files: parsed.files,
         timestamp: Date.now()
       }
 
@@ -145,7 +166,8 @@ Focus on creating 3-5 essential files for this application. Make it functional a
       toast.success('Application generated successfully!')
     } catch (error) {
       console.error('Generation error:', error)
-      toast.error('Failed to generate application')
+      const errorMessage = error instanceof Error ? error.message : 'Failed to generate application'
+      toast.error(errorMessage)
     } finally {
       setIsGenerating(false)
     }
