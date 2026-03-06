@@ -78,16 +78,15 @@ export function LivePreview({ files }: LivePreviewProps) {
 <body>
     <div id="root"></div>
     <script type="module">
-      const ReactModule = await import('https://esm.sh/react@18.2.0');
-      const ReactDOMModule = await import('https://esm.sh/react-dom@18.2.0/client');
-      
-      const { createElement: h, useState, useEffect, useRef, useCallback, useMemo, Fragment } = ReactModule;
-      const { createRoot } = ReactDOMModule;
-      const React = ReactModule.default;
-      
       let App;
       
       try {
+        const ReactModule = await import('https://esm.sh/react@18.2.0');
+        const ReactDOMModule = await import('https://esm.sh/react-dom@18.2.0/client');
+        
+        const { createElement: h, useState, useEffect, useRef, useCallback, useMemo, Fragment } = ReactModule;
+        const { createRoot } = ReactDOMModule;
+        
         ${processedCode}
         
         if (typeof App === 'undefined') {
@@ -100,7 +99,11 @@ export function LivePreview({ files }: LivePreviewProps) {
         window.parent.postMessage({ type: 'preview-ready' }, '*');
       } catch (error) {
         console.error('Preview error:', error);
-        document.body.innerHTML = '<div style="padding: 20px; font-family: monospace;"><h2 style="color: #ef4444;">Preview Error</h2><pre style="background: #fee; padding: 15px; border-radius: 8px; margin-top: 10px; white-space: pre-wrap;">' + error.message + '</pre></div>';
+        const errorStack = error.stack || error.message;
+        document.body.innerHTML = \`<div style="padding: 20px; font-family: monospace; background: #1e1e1e; color: #fff; height: 100vh; overflow: auto;">
+          <h2 style="color: #ef4444; margin-bottom: 16px;">Preview Error</h2>
+          <pre style="background: #2d2d2d; padding: 15px; border-radius: 8px; white-space: pre-wrap; line-height: 1.5; color: #fca5a5;">\${errorStack}</pre>
+        </div>\`;
         window.parent.postMessage({ 
           type: 'preview-error', 
           error: error.message 
@@ -131,24 +134,42 @@ export function LivePreview({ files }: LivePreviewProps) {
 
     processed = processed.replace(/import\s+.*?from\s+['"].*?['"]\s*;?\n?/g, '')
 
-    processed = processed.replace(/interface\s+\w+\s*{[^}]*}/gs, '')
+    processed = processed.replace(/interface\s+\w+\s*\{[^}]*\}/gs, '')
     processed = processed.replace(/type\s+\w+\s*=\s*[^;\n]+;?/g, '')
-    processed = processed.replace(/:\s*\w+(\[\])?(\s*\|\s*\w+)?/g, '')
+    
+    processed = processed.replace(/:\s*React\.ReactNode/g, '')
+    processed = processed.replace(/:\s*React\.\w+/g, '')
+    processed = processed.replace(/:\s*JSX\.Element/g, '')
+    processed = processed.replace(/:\s*\w+\[\]/g, '')
+    processed = processed.replace(/:\s*\(\)\s*=>\s*\w+/g, '')
+    processed = processed.replace(/:\s*\(([^)]*)\)\s*=>\s*\w+/g, '')
+    processed = processed.replace(/:\s*string/g, '')
+    processed = processed.replace(/:\s*number/g, '')
+    processed = processed.replace(/:\s*boolean/g, '')
+    processed = processed.replace(/:\s*any/g, '')
+    processed = processed.replace(/:\s*void/g, '')
+    processed = processed.replace(/:\s*\w+(\s*\|\s*\w+)*/g, '')
+    
+    processed = processed.replace(/<(\w+)(\s+[^>]*)?\s*:\s*\w+/g, '<$1$2')
 
     processed = processed.replace(/export\s+default\s+function\s+(\w+)/g, 'App = function $1')
     processed = processed.replace(/export\s+default\s+(\w+)/g, 'App = $1')
     processed = processed.replace(/export\s+function\s+(\w+)/g, 'function $1')
+    processed = processed.replace(/export\s+const\s+(\w+)/g, 'const $1')
 
-    processed = processed.replace(/<Button(\s+[^>]*)?>/g, '<button$1 className="px-4 py-2 rounded-md bg-indigo-600 text-white hover:bg-indigo-700 font-medium">')
+    processed = processed.replace(/<Button(\s+[^>]*)?>/g, '<button$1 className="px-4 py-2 rounded-md bg-indigo-600 text-white hover:bg-indigo-700 font-medium transition-colors">')
     processed = processed.replace(/<\/Button>/g, '</button>')
     
     processed = processed.replace(/<Card(\s+[^>]*)?>/g, '<div$1 className="border border-gray-200 rounded-xl p-6 bg-white shadow-sm">')
     processed = processed.replace(/<\/Card>/g, '</div>')
     
-    processed = processed.replace(/<Input(\s+[^>]*)?\/>/g, '<input$1 className="px-3 py-2 border border-gray-200 rounded-md w-full" />')
+    processed = processed.replace(/<Input(\s+[^>]*)?\/>/g, '<input$1 className="px-3 py-2 border border-gray-200 rounded-md w-full focus:outline-none focus:ring-2 focus:ring-indigo-500" />')
     
-    processed = processed.replace(/<Textarea(\s+[^>]*)?>/g, '<textarea$1 className="px-3 py-2 border border-gray-200 rounded-md w-full min-h-[100px]">')
+    processed = processed.replace(/<Textarea(\s+[^>]*)?>/g, '<textarea$1 className="px-3 py-2 border border-gray-200 rounded-md w-full min-h-[100px] focus:outline-none focus:ring-2 focus:ring-indigo-500">')
     processed = processed.replace(/<\/Textarea>/g, '</textarea>')
+    
+    processed = processed.replace(/<Badge(\s+[^>]*)?>/g, '<span$1 className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-100 text-indigo-800">')
+    processed = processed.replace(/<\/Badge>/g, '</span>')
 
     return processed
   }
