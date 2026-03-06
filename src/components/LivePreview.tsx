@@ -90,14 +90,16 @@ export function LivePreview({ files }: LivePreviewProps) {
           
           ${processedCode}
           
-          const AppComponent = typeof App !== 'undefined' ? App : (typeof LandingPage !== 'undefined' ? LandingPage : null);
+          const AppComponent = window.__DefaultComponent__ || 
+                               (typeof App !== 'undefined' ? App : null) || 
+                               (typeof LandingPage !== 'undefined' ? LandingPage : null);
           
           if (!AppComponent) {
-            throw new Error('No App or LandingPage component found in generated code');
+            throw new Error('No component found in generated code. Make sure to export a default component or define an App component.');
           }
           
           const root = createRoot(document.getElementById('root'));
-          root.render(<AppComponent />);
+          root.render(React.createElement(AppComponent));
           
           window.parent.postMessage({ type: 'preview-ready' }, '*');
         } catch (error) {
@@ -156,8 +158,8 @@ export function LivePreview({ files }: LivePreviewProps) {
     
     processed = processed.replace(/<(\w+)(\s+[^>]*)?\s*:\s*\w+/g, '<$1$2')
 
-    processed = processed.replace(/export\s+default\s+function\s+(\w+)/g, 'function $1')
-    processed = processed.replace(/export\s+default\s+/g, '')
+    processed = processed.replace(/export\s+default\s+function\s+(\w+)/g, 'function $1; window.__DefaultComponent__ = $1; function $1')
+    processed = processed.replace(/export\s+default\s+(\w+)/g, 'window.__DefaultComponent__ = $1;')
     processed = processed.replace(/export\s+function\s+(\w+)/g, 'function $1')
     processed = processed.replace(/export\s+const\s+(\w+)/g, 'const $1')
 
