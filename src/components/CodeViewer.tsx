@@ -2,9 +2,10 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Copy, Check } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { toast } from 'sonner'
 import type { GeneratedFile } from '@/types'
+import { highlightCode } from '@/lib/syntax-highlighter'
 
 interface CodeViewerProps {
   file: GeneratedFile
@@ -12,6 +13,14 @@ interface CodeViewerProps {
 
 export function CodeViewer({ file }: CodeViewerProps) {
   const [copied, setCopied] = useState(false)
+
+  const highlightedCode = useMemo(() => {
+    return highlightCode(file.content, file.language)
+  }, [file.content, file.language])
+
+  const lineCount = useMemo(() => {
+    return file.content.split('\n').length
+  }, [file.content])
 
   const handleCopy = async () => {
     try {
@@ -53,9 +62,19 @@ export function CodeViewer({ file }: CodeViewerProps) {
         </Button>
       </div>
       <ScrollArea className="flex-1">
-        <pre className="p-4 text-sm leading-relaxed">
-          <code>{file.content}</code>
-        </pre>
+        <div className="flex">
+          <div className="flex-shrink-0 py-4 pl-4 pr-3 select-none text-muted-foreground/50 text-sm leading-relaxed text-right border-r border-border/50 bg-muted/20">
+            {Array.from({ length: lineCount }, (_, i) => (
+              <div key={i + 1}>{i + 1}</div>
+            ))}
+          </div>
+          <pre className="flex-1 p-4 text-sm leading-relaxed">
+            <code 
+              className={`language-${file.language}`}
+              dangerouslySetInnerHTML={{ __html: highlightedCode }}
+            />
+          </pre>
+        </div>
       </ScrollArea>
     </div>
   )
