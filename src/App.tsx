@@ -1,13 +1,14 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
-import { GitBranch, Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal, DownloadSimple } from '@phosphor-icons/react'
+import { GitBranch, Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal, DownloadSimple, Key } from '@phosphor-icons/react'
 import { useKV } from '@github/spark/hooks'
 import { toast } from 'sonner'
 import type { Generation, Suggestion, GitHubUser } from '@/types'
@@ -20,6 +21,11 @@ import { exportAsZip } from '@/lib/export'
 
 export default function App() {
   const [user, setUser] = useState<GitHubUser | null>(null)
+  const [savedUser, setSavedUser] = useKV<Omit<GitHubUser, 'pat'> | null>('spark-user', null)
+  const [isRestoring, setIsRestoring] = useState(true)
+  const [showPATForm, setShowPATForm] = useState(false)
+  const [pat, setPat] = useState('')
+  const [isConnectingPAT, setIsConnectingPAT] = useState(false)
   const [prompt, setPrompt] = useState('')
   const [isGenerating, setIsGenerating] = useState(false)
   const [currentGeneration, setCurrentGeneration] = useState<Generation | null>(null)
@@ -28,6 +34,18 @@ export default function App() {
   const [generations, setGenerations] = useKV<Generation[]>('spark-generations', [])
   const [activeTab, setActiveTab] = useState('code')
 
+  // Restore session from KV on mount
+  useEffect(() => {
+    if (savedUser && !user) {
+      // PAT sessions are not restored (token not persisted for security)
+      if (savedUser.authMethod === 'oauth') {
+        setUser(savedUser)
+      }
+    }
+    setIsRestoring(false)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedUser])
+
   const handleGitHubConnect = async () => {
     try {
       const userData = await window.spark.user()
@@ -35,15 +53,55 @@ export default function App() {
         toast.error('Failed to retrieve user data')
         return
       }
-      setUser({
+      const profile: Omit<GitHubUser, 'pat'> = {
         login: userData.login,
         avatar_url: userData.avatarUrl,
         name: userData.login,
-        email: userData.email
-      })
+        email: userData.email,
+        authMethod: 'oauth',
+      }
+      setUser(profile)
+      setSavedUser(profile)
       toast.success('Connected to GitHub!')
     } catch (error) {
       toast.error('Failed to connect to GitHub')
+    }
+  }
+
+  const handlePATConnect = async () => {
+    if (!pat.trim()) {
+      toast.error('Please enter a Personal Access Token')
+      return
+    }
+    setIsConnectingPAT(true)
+    try {
+      const response = await fetch('https://api.github.com/user', {
+        headers: {
+          Authorization: `token ${pat}`,
+          Accept: 'application/vnd.github.v3+json',
+        },
+      })
+      if (!response.ok) {
+        throw new Error(
+          response.status === 401
+            ? 'Invalid token or insufficient permissions'
+            : `GitHub API error: ${response.status}`
+        )
+      }
+      const userData = await response.json()
+      setUser({
+        login: userData.login,
+        avatar_url: userData.avatar_url,
+        name: userData.name || userData.login,
+        email: userData.email ?? undefined,
+        pat,
+        authMethod: 'pat',
+      })
+      toast.success('Connected to GitHub!')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to connect to GitHub')
+    } finally {
+      setIsConnectingPAT(false)
     }
   }
 
@@ -237,6 +295,14 @@ Generate an updated version with this improvement applied. Return a JSON object 
     }
   }
 
+  if (isRestoring) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="w-8 h-8 border-2 border-accent/20 border-t-accent rounded-full animate-spin" />
+      </div>
+    )
+  }
+
   if (!user) {
     return (
       <div className="min-h-screen flex items-center justify-center p-4">
@@ -260,6 +326,69 @@ Generate an updated version with this improvement applied. Return a JSON object 
             <GitBranch size={20} weight="bold" className="mr-2" />
             Connect GitHub
           </Button>
+
+          <div className="flex items-center gap-3">
+            <Separator className="flex-1" />
+            <span className="text-xs text-muted-foreground">or</span>
+            <Separator className="flex-1" />
+          </div>
+
+          {!showPATForm ? (
+            <Button
+              variant="outline"
+              className="w-full"
+              size="lg"
+              onClick={() => setShowPATForm(true)}
+            >
+              <Key size={20} weight="bold" className="mr-2" />
+              Use a Personal Access Token
+            </Button>
+          ) : (
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">
+                  Personal Access Token
+                </label>
+                <Input
+                  type="password"
+                  placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
+                  value={pat}
+                  onChange={(e) => setPat(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handlePATConnect()}
+                  autoFocus
+                />
+                <p className="text-xs text-muted-foreground">
+                  Scopes requis&nbsp;: <code>read:user</code>
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  className="flex-1"
+                  onClick={() => { setShowPATForm(false); setPat('') }}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  className="flex-1 gradient-accent"
+                  disabled={isConnectingPAT || !pat.trim()}
+                  onClick={handlePATConnect}
+                >
+                  {isConnectingPAT ? (
+                    <>
+                      <div className="w-4 h-4 border-2 border-accent-foreground/20 border-t-accent-foreground rounded-full animate-spin mr-2" />
+                      Connecting…
+                    </>
+                  ) : (
+                    <>
+                      <Key size={16} weight="bold" className="mr-2" />
+                      Connect
+                    </>
+                  )}
+                </Button>
+              </div>
+            </div>
+          )}
         </Card>
       </div>
     )
@@ -280,7 +409,16 @@ Generate an updated version with this improvement applied. Return a JSON object 
               <AvatarImage src={user.avatar_url} alt={user.login} />
               <AvatarFallback>{user.login[0].toUpperCase()}</AvatarFallback>
             </Avatar>
-            <span className="text-sm font-medium">{user.login}</span>
+            <div className="flex flex-col items-start">
+              <span className="text-sm font-medium leading-tight">{user.login}</span>
+              <span className="text-xs text-muted-foreground leading-tight">
+                {user.authMethod === 'pat' ? (
+                  <span className="flex items-center gap-1"><Key size={10} /> PAT</span>
+                ) : (
+                  <span className="flex items-center gap-1"><GitBranch size={10} /> GitHub</span>
+                )}
+              </span>
+            </div>
           </div>
         </div>
       </header>
