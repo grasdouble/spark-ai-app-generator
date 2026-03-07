@@ -193,63 +193,72 @@ Example format:
     setSuggestions([])
 
     try {
-      const templateStructure = getTemplateStructureDescription(templateFiles)
-      
-      const templateContext = templateFiles.map(f => `
+      const coreFiles = templateFiles.filter(f => 
+        f.path === 'src/App.tsx' || 
+        f.path === 'src/index.css' ||
+        f.path === 'index.html'
+      )
+
+      const coreFilesContext = coreFiles.map(f => `
 File: ${f.path}
 \`\`\`${f.language}
 ${f.content}
 \`\`\`
 `).join('\n\n')
 
-      const generationPromptText = `You are an expert at creating Spark applications using the github/spark-template structure.
+      const generationPromptText = `You are an expert at creating React applications for the Spark template.
 
-Generate a complete, production-ready web application based on this prompt: "${prompt}"
+USER REQUEST: "${prompt}"
 
-${templateStructure}
+TEMPLATE OVERVIEW:
+The Spark template is a React + TypeScript + Vite app with:
+- shadcn/ui v4 components (pre-installed in @/components/ui/)
+- Tailwind CSS for styling
+- @phosphor-icons/react for icons
+- @github/spark/hooks for persistence (useKV)
 
-TEMPLATE FILES PROVIDED:
-Below are the actual template files you should use as the base structure. You MUST maintain this structure and return ALL files, modified or not.
+KEY FILES TO GENERATE:
+${coreFilesContext}
 
-${templateContext}
+YOUR TASK:
+1. Create a NEW src/App.tsx that implements the user's request
+2. Create a NEW src/index.css with appropriate theme colors (use oklch format)
+3. Optionally create additional component files if needed in src/components/ (NOT ui/)
 
-AVAILABLE LIBRARIES ONLY (already installed in spark-template):
-- react (useState, useEffect, useRef, useMemo, useCallback)
-- @phosphor-icons/react - Icons ONLY from this library. Import like: import { Heart, Star, User } from '@phosphor-icons/react'
-- shadcn/ui components via @/components/ui/* - Available: button, card, input, textarea, select, dialog, tabs, badge, avatar, scroll-area, separator, checkbox, label, slider, switch, tooltip, popover, dropdown-menu, alert, progress, skeleton, and more
-- @github/spark/hooks - useKV hook for persistent storage: const [data, setData] = useKV('key', defaultValue)
-- tailwindcss - Use utility classes, theme colors (bg-background, text-foreground, bg-primary, etc.)
-- sonner - Toast notifications: import { toast } from 'sonner'; toast.success('Message')
-- framer-motion - Animations (use sparingly)
+AVAILABLE LIBRARIES (already installed):
+- react (useState, useEffect, useRef, etc.)
+- @phosphor-icons/react - Import: import { IconName } from '@phosphor-icons/react'
+- shadcn/ui: button, card, input, textarea, select, dialog, tabs, badge, avatar, scroll-area, separator, etc.
+- @github/spark/hooks: useKV(key, defaultValue) for persistent storage
+- tailwindcss: bg-background, text-foreground, bg-primary, bg-accent, etc.
+- sonner: toast.success('Message')
+- framer-motion (use sparingly)
 
 CRITICAL RULES:
-1. Return ALL template files in your response, even if unchanged
-2. Modify src/App.tsx to implement the requested application
-3. Modify src/index.css to add appropriate theme colors using oklch
-4. NEVER modify src/main.tsx or src/main.css (structural files)
-5. ONLY use @phosphor-icons/react for icons - NEVER lucide-react or other icon libraries
-6. Use useKV from @github/spark/hooks for persistent data
-7. DO NOT use external HTTP APIs or CDN links
-8. TypeScript: Use function Component(props: Props) instead of const Component = <T>(props) =>
+- ONLY modify src/App.tsx and src/index.css (and add new components if needed)
+- NEVER modify src/main.tsx, src/main.css, vite.config.ts
+- ONLY use @phosphor-icons/react for icons
+- Use useKV for data persistence
+- App.tsx MUST have a default export and NOT mount itself
+- NO external APIs or CDN links
 
-Return ONLY valid JSON (no markdown, no code blocks) with this exact structure:
+Return ONLY valid JSON with this structure:
 {
   "files": [
     {
       "path": "src/App.tsx",
-      "content": "complete modified file content",
+      "content": "full file content",
       "language": "typescript"
     },
     {
       "path": "src/index.css",
-      "content": "complete modified CSS",
+      "content": "full CSS content",
       "language": "css"
-    },
-    ... all other template files (modified or unchanged)
+    }
   ]
 }
 
-Generate a functional, polished application following these exact specifications.`
+Add additional files only if needed for custom components.`
 
       const result = await callLLM(generationPromptText, true)
       
@@ -269,10 +278,22 @@ Generate a functional, polished application following these exact specifications
         throw new Error('Invalid response format: missing files array')
       }
 
+      const generatedFiles = parsed.files as TemplateFile[]
+      const allFiles = templateFiles.map(templateFile => {
+        const generatedFile = generatedFiles.find((f: TemplateFile) => f.path === templateFile.path)
+        return generatedFile || templateFile
+      })
+
+      generatedFiles.forEach((genFile: TemplateFile) => {
+        if (!templateFiles.find(tf => tf.path === genFile.path)) {
+          allFiles.push(genFile)
+        }
+      })
+
       const generation: Generation = {
         id: Date.now().toString(),
         prompt,
-        files: parsed.files,
+        files: allFiles,
         timestamp: Date.now()
       }
 
@@ -303,62 +324,71 @@ Generate a functional, polished application following these exact specifications
     setPrompt(newPrompt)
 
     try {
-      const currentFiles = currentGeneration.files.map(f => `
+      const relevantFiles = currentGeneration.files.filter(f => 
+        f.path === 'src/App.tsx' || 
+        f.path === 'src/index.css' ||
+        f.path.startsWith('src/components/') && !f.path.startsWith('src/components/ui/')
+      )
+
+      const currentContext = relevantFiles.map(f => `
 File: ${f.path}
 \`\`\`${f.language}
 ${f.content}
 \`\`\`
 `).join('\n\n')
 
-      const generationPromptText = `You are improving an existing Spark application (github/spark-template).
+      const generationPromptText = `You are improving an existing Spark application.
 
 Original prompt: "${currentGeneration.prompt}"
-Improvement requested: ${suggestion.title} - ${suggestion.description}
+Improvement: ${suggestion.title} - ${suggestion.description}
 
-CURRENT APPLICATION FILES:
-${currentFiles}
-
-SPARK TEMPLATE REQUIREMENTS:
-- Maintain the complete file structure
-- App.tsx MUST have a default export and should NOT mount itself
-- Use ONLY libraries already in spark-template
-- Maintain existing theme structure in index.css
+CURRENT RELEVANT FILES:
+${currentContext}
 
 AVAILABLE LIBRARIES (already installed):
-- react (useState, useEffect, useRef, useMemo, useCallback)
-- @phosphor-icons/react - ONLY icon library allowed. Import: import { IconName } from '@phosphor-icons/react'
-- shadcn/ui via @/components/ui/* - Available components: button, card, input, textarea, select, dialog, tabs, badge, avatar, scroll-area, separator, checkbox, label, slider, switch, tooltip, popover, dropdown-menu, alert, progress, skeleton, and more
-- @github/spark/hooks - useKV for persistence: const [value, setValue] = useKV('key', defaultValue)
-- tailwindcss - Use theme colors: bg-background, text-foreground, bg-primary, etc.
-- sonner - Toast: import { toast } from 'sonner'; toast.success('Message')
-- framer-motion - Animations (use sparingly)
+- react (useState, useEffect, useRef, etc.)
+- @phosphor-icons/react - Import: import { IconName } from '@phosphor-icons/react'
+- shadcn/ui: button, card, input, textarea, select, dialog, tabs, badge, avatar, etc.
+- @github/spark/hooks: useKV(key, defaultValue) for persistence
+- tailwindcss: bg-background, text-foreground, bg-primary, etc.
+- sonner: toast.success('Message')
+- framer-motion (use sparingly)
 
 CRITICAL RULES:
-- Return ALL files in your response, even if unchanged
-- NEVER import from lucide-react, @heroicons, react-icons, or any other icon library not listed
-- Every import must be from the available libraries above
-- NO external API calls or CDN links
-- TypeScript: Use function Component() or const Component = () => instead of const Component = <T>()
+- ONLY use @phosphor-icons/react for icons
+- Use useKV for data persistence
+- Return ONLY the files you're modifying
+- Maintain existing functionality while adding the improvement
 
-Apply the requested improvement while maintaining all existing functionality. Return ONLY valid JSON (no markdown) with this structure:
+Return ONLY valid JSON with modified files:
 {
   "files": [
     {
       "path": "src/App.tsx",
-      "content": "complete updated file content",
+      "content": "updated content",
       "language": "typescript"
-    },
-    ... all other files (modified or unchanged)
+    }
   ]
 }`
 
       const result = await callLLM(generationPromptText, true)
       const parsed = JSON.parse(result)
 
+      const updatedFiles = currentGeneration.files.map(existingFile => {
+        const modifiedFile = (parsed.files as TemplateFile[]).find((f: TemplateFile) => f.path === existingFile.path)
+        return modifiedFile || existingFile
+      })
+
+      ;(parsed.files as TemplateFile[]).forEach((newFile: TemplateFile) => {
+        if (!currentGeneration.files.find(f => f.path === newFile.path)) {
+          updatedFiles.push(newFile)
+        }
+      })
+
       const generation: Generation = {
         id: Date.now().toString(),
         prompt: newPrompt,
-        files: parsed.files || [],
+        files: updatedFiles,
         timestamp: Date.now()
       }
 
