@@ -12,6 +12,100 @@ export interface CodeReviewResult {
   fixedCode?: string
 }
 
+function autoFixCommonSyntaxErrors(code: string, filePath: string): {
+  fixed: string
+  issues: CodeReviewIssue[]
+} {
+  const issues: CodeReviewIssue[] = []
+  let fixed = code
+
+  fixed = fixed.replace(/\(\s*e\s*<\s*(HTML\w+)\s*>\s*\)/g, (match, elementType) => {
+    issues.push({
+      file: filePath,
+      severity: 'error',
+      message: `Invalid event handler syntax: ${match}`,
+      suggestion: `Use (e: React.ChangeEvent<${elementType}>) or appropriate event type`
+    })
+    return `(e: React.ChangeEvent<${elementType}>)`
+  })
+
+  fixed = fixed.replace(/\(\s*e\s*<\s*(HTML\w+)\s*\|\s*(HTML\w+)\s*>\s*\)/g, (match, type1, type2) => {
+    issues.push({
+      file: filePath,
+      severity: 'error',
+      message: `Invalid event handler syntax: ${match}`,
+      suggestion: `Use (e: React.ChangeEvent<${type1} | ${type2}>)`
+    })
+    return `(e: React.ChangeEvent<${type1} | ${type2}>)`
+  })
+
+  fixed = fixed.replace(/onClick=\{\(\)\s*=\s+/g, (match) => {
+    issues.push({
+      file: filePath,
+      severity: 'error',
+      message: `Invalid arrow function in onClick: ${match}`,
+      suggestion: 'Use onClick={() => instead of onClick={() ='
+    })
+    return 'onClick={() => '
+  })
+
+  fixed = fixed.replace(/onChange=\{\(\)\s*=\s+/g, (match) => {
+    issues.push({
+      file: filePath,
+      severity: 'error',
+      message: `Invalid arrow function in onChange: ${match}`,
+      suggestion: 'Use onChange={() => instead of onChange={() ='
+    })
+    return 'onChange={() => '
+  })
+
+  fixed = fixed.replace(/onSubmit=\{\(\)\s*=\s+/g, (match) => {
+    issues.push({
+      file: filePath,
+      severity: 'error',
+      message: `Invalid arrow function in onSubmit: ${match}`,
+      suggestion: 'Use onSubmit={() => instead of onSubmit={() ='
+    })
+    return 'onSubmit={() => '
+  })
+
+  fixed = fixed.replace(/(\w+)=\{([^}]+)\}(\w+)=/g, (match, attr1, value, attr2) => {
+    issues.push({
+      file: filePath,
+      severity: 'error',
+      message: `Missing space between JSX attributes: ${match}`,
+      suggestion: `Add space: ${attr1}={${value}} ${attr2}=`
+    })
+    return `${attr1}={${value}} ${attr2}=`
+  })
+
+  fixed = fixed.replace(/(\w+)="([^"]+)"(\w+)=/g, (match, attr1, value, attr2) => {
+    issues.push({
+      file: filePath,
+      severity: 'error',
+      message: `Missing space between JSX attributes: ${match}`,
+      suggestion: `Add space: ${attr1}="${value}" ${attr2}=`
+    })
+    return `${attr1}="${value}" ${attr2}=`
+  })
+
+  const selfClosingPattern = /<(input|br|hr|img|meta|link)\s+([^>]*[^/])>/gi
+  fixed = fixed.replace(selfClosingPattern, (match, tag, attrs) => {
+    if (!match.endsWith('/>')) {
+      issues.push({
+        file: filePath,
+        severity: 'error',
+        message: `Self-closing tag ${tag} must end with />`,
+        suggestion: `<${tag} ${attrs} />`
+      })
+      return `<${tag} ${attrs.trim()} />`
+    }
+    return match
+  })
+
+  return { fixed, issues }
+}
+
 export async function reviewCodeWithLLM(
   code: string,
   filePath: string,
@@ -164,10 +258,20 @@ export async function reviewGeneratedFiles(
 
     for (const file of currentFiles) {
       if (file.language === 'typescript' || file.language === 'tsx' || file.path.endsWith('.tsx') || file.path.endsWith('.ts')) {
-        const review = await reviewCodeWithLLM(file.content, file.path, callLLM)
+        const autoFix = autoFixCommonSyntaxErrors(file.content, file.path)
+        
+        if (autoFix.issues.length > 0) {
+          console.log(`Pass ${passNumber}: Auto-fixed ${autoFix.issues.length} issue(s) in ${file.path}`)
+          totalIssues += autoFix.issues.length
+          fixedFiles.add(file.path)
+          hadFixesThisPass = true
+        }
+        
+        const codeToReview = autoFix.issues.length > 0 ? autoFix.fixed : file.content
+        const review = await reviewCodeWithLLM(codeToReview, file.path, callLLM)
         
         if (review.hasErrors && review.fixedCode) {
-          console.log(`Pass ${passNumber}: Fixed ${review.issues.length} issue(s) in ${file.path}`)
+          console.log(`Pass ${passNumber}: LLM fixed ${review.issues.length} additional issue(s) in ${file.path}`)
           reviewedFiles.push({
             ...file,
             content: review.fixedCode
@@ -175,6 +279,11 @@ export async function reviewGeneratedFiles(
           fixedFiles.add(file.path)
           totalIssues += review.issues.length
           hadFixesThisPass = true
+        } else if (autoFix.issues.length > 0) {
+          reviewedFiles.push({
+            ...file,
+            content: autoFix.fixed
+          })
         } else {
           reviewedFiles.push(file)
         }
