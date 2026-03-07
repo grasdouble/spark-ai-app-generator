@@ -153,14 +153,17 @@ export function LivePreview({ files }: LivePreviewProps) {
       return `${keyword} ${varName} =`
     })
 
-    processed = processed.replace(/\((\w+)\s*:\s*[^)]+\)/g, '($1)')
+    processed = processed.replace(/\(([^)]+)\)\s*:\s*[^=>{]+\s*=>/g, (match, params) => {
+      const cleanParams = params.replace(/(\w+)\s*:\s*[^,)]+/g, '$1')
+      return `(${cleanParams}) =>`
+    })
     
     processed = processed.replace(/:\s*React\.ReactNode\b/g, '')
     processed = processed.replace(/:\s*React\.\w+\b/g, '')
     processed = processed.replace(/:\s*JSX\.Element\b/g, '')
-    processed = processed.replace(/:\s*ChangeEvent<[^>]+>/g, '')
-    processed = processed.replace(/:\s*FormEvent<[^>]+>/g, '')
-    processed = processed.replace(/:\s*MouseEvent<[^>]+>/g, '')
+    processed = processed.replace(/:\s*(ChangeEvent|FormEvent|MouseEvent)<[^>]+>/g, '')
+    processed = processed.replace(/:\s*(string|number|boolean|any)\b/g, '')
+    processed = processed.replace(/:\s*\w+\[\]/g, '')
     
     processed = processed.replace(/\bfunction\s+(\w+)\s*\([^)]*\)\s*:\s*[^{]+\{/g, (match) => {
       return match.replace(/\([^)]*\)/, (params) => {
@@ -184,19 +187,67 @@ export function LivePreview({ files }: LivePreviewProps) {
     processed = processed.replace(/export\s+function\s+(\w+)/g, 'function $1')
     processed = processed.replace(/export\s+const\s+(\w+)/g, 'const $1')
 
-    processed = processed.replace(/<Button(\s+[^>]*)?>/g, '<button$1 className="px-4 py-2 rounded-md bg-indigo-600 text-white hover:bg-indigo-700 font-medium transition-colors">')
-    processed = processed.replace(/<\/Button>/g, '</button>')
+    processed = processed.replace(/<Button(\s+[^>\/]*)?(\/)?>|<\/Button>/g, (match, attrs, selfClose) => {
+      if (match === '</Button>') return '</button>'
+      const existingClass = attrs?.match(/className="([^"]*)"/)
+      const baseClasses = "px-4 py-2 rounded-md bg-indigo-600 text-white hover:bg-indigo-700 font-medium transition-colors"
+      const mergedClass = existingClass 
+        ? `${baseClasses} ${existingClass[1]}`
+        : baseClasses
+      const cleanedAttrs = attrs?.replace(/className="[^"]*"/, '') || ''
+      return selfClose 
+        ? `<button${cleanedAttrs} className="${mergedClass}" />`
+        : `<button${cleanedAttrs} className="${mergedClass}">`
+    })
     
-    processed = processed.replace(/<Card(\s+[^>]*)?>/g, '<div$1 className="border border-gray-200 rounded-xl p-6 bg-white shadow-sm">')
-    processed = processed.replace(/<\/Card>/g, '</div>')
+    processed = processed.replace(/<Card(\s+[^>\/]*)?(\/)?>|<\/Card>/g, (match, attrs, selfClose) => {
+      if (match === '</Card>') return '</div>'
+      const existingClass = attrs?.match(/className="([^"]*)"/)
+      const baseClasses = "border border-gray-200 rounded-xl p-6 bg-white shadow-sm"
+      const mergedClass = existingClass 
+        ? `${baseClasses} ${existingClass[1]}`
+        : baseClasses
+      const cleanedAttrs = attrs?.replace(/className="[^"]*"/, '') || ''
+      return selfClose 
+        ? `<div${cleanedAttrs} className="${mergedClass}" />`
+        : `<div${cleanedAttrs} className="${mergedClass}">`
+    })
     
-    processed = processed.replace(/<Input(\s+[^>]*)?\/>/g, '<input$1 className="px-3 py-2 border border-gray-200 rounded-md w-full focus:outline-none focus:ring-2 focus:ring-indigo-500" />')
+    processed = processed.replace(/<Input(\s+[^>\/]*)?\/>/g, (match, attrs) => {
+      const existingClass = attrs?.match(/className="([^"]*)"/)
+      const baseClasses = "px-3 py-2 border border-gray-200 rounded-md w-full focus:outline-none focus:ring-2 focus:ring-indigo-500"
+      const mergedClass = existingClass 
+        ? `${baseClasses} ${existingClass[1]}`
+        : baseClasses
+      const cleanedAttrs = attrs?.replace(/className="[^"]*"/, '') || ''
+      return `<input${cleanedAttrs} className="${mergedClass}" />`
+    })
     
-    processed = processed.replace(/<Textarea(\s+[^>]*)?>/g, '<textarea$1 className="px-3 py-2 border border-gray-200 rounded-md w-full min-h-[100px] focus:outline-none focus:ring-2 focus:ring-indigo-500">')
-    processed = processed.replace(/<\/Textarea>/g, '</textarea>')
+    processed = processed.replace(/<Textarea(\s+[^>\/]*)?(\/)?>|<\/Textarea>/g, (match, attrs, selfClose) => {
+      if (match === '</Textarea>') return '</textarea>'
+      const existingClass = attrs?.match(/className="([^"]*)"/)
+      const baseClasses = "px-3 py-2 border border-gray-200 rounded-md w-full min-h-[100px] focus:outline-none focus:ring-2 focus:ring-indigo-500"
+      const mergedClass = existingClass 
+        ? `${baseClasses} ${existingClass[1]}`
+        : baseClasses
+      const cleanedAttrs = attrs?.replace(/className="[^"]*"/, '') || ''
+      return selfClose 
+        ? `<textarea${cleanedAttrs} className="${mergedClass}" />`
+        : `<textarea${cleanedAttrs} className="${mergedClass}">`
+    })
     
-    processed = processed.replace(/<Badge(\s+[^>]*)?>/g, '<span$1 className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-100 text-indigo-800">')
-    processed = processed.replace(/<\/Badge>/g, '</span>')
+    processed = processed.replace(/<Badge(\s+[^>\/]*)?(\/)?>|<\/Badge>/g, (match, attrs, selfClose) => {
+      if (match === '</Badge>') return '</span>'
+      const existingClass = attrs?.match(/className="([^"]*)"/)
+      const baseClasses = "inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-100 text-indigo-800"
+      const mergedClass = existingClass 
+        ? `${baseClasses} ${existingClass[1]}`
+        : baseClasses
+      const cleanedAttrs = attrs?.replace(/className="[^"]*"/, '') || ''
+      return selfClose 
+        ? `<span${cleanedAttrs} className="${mergedClass}" />`
+        : `<span${cleanedAttrs} className="${mergedClass}">`
+    })
 
     return processed
   }
