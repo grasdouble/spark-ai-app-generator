@@ -149,25 +149,35 @@ export function LivePreview({ files }: LivePreviewProps) {
     processed = processed.replace(/interface\s+\w+\s*\{[^}]*\}/gs, '')
     processed = processed.replace(/type\s+\w+\s*=\s*[^;\n]+;?/g, '')
 
-    processed = processed.replace(/\b(const|let|var)\s+(\w+)\s*<(?:[^<>]|<[^<>]*>)*>/g, '$1 $2')
+    processed = processed.replace(/\b(const|let|var)\s+(\w+)\s*:\s*[^=]+=/g, (match, keyword, varName) => {
+      return `${keyword} ${varName} =`
+    })
+
+    processed = processed.replace(/\((\w+)\s*:\s*[^)]+\)/g, '($1)')
     
     processed = processed.replace(/:\s*React\.ReactNode\b/g, '')
     processed = processed.replace(/:\s*React\.\w+\b/g, '')
     processed = processed.replace(/:\s*JSX\.Element\b/g, '')
+    processed = processed.replace(/:\s*ChangeEvent<[^>]+>/g, '')
+    processed = processed.replace(/:\s*FormEvent<[^>]+>/g, '')
+    processed = processed.replace(/:\s*MouseEvent<[^>]+>/g, '')
     
-    processed = processed.replace(/\b(\w+)\s*:\s*\(\)\s*=>\s*\w+/g, '$1')
-    processed = processed.replace(/\b(\w+)\s*:\s*\(([^)]*)\)\s*=>\s*\w+/g, '$1')
+    processed = processed.replace(/\bfunction\s+(\w+)\s*\([^)]*\)\s*:\s*[^{]+\{/g, (match) => {
+      return match.replace(/\([^)]*\)/, (params) => {
+        return params.replace(/\w+\s*:\s*[^,)]+/g, (param) => {
+          return param.split(':')[0].trim()
+        })
+      }).replace(/\)\s*:\s*[^{]+\{/, ') {')
+    })
     
-    processed = processed.replace(/\b(\w+)\s*:\s*string\b/g, '$1')
-    processed = processed.replace(/\b(\w+)\s*:\s*number\b/g, '$1')
-    processed = processed.replace(/\b(\w+)\s*:\s*boolean\b/g, '$1')
-    processed = processed.replace(/\b(\w+)\s*:\s*any\b/g, '$1')
-    processed = processed.replace(/\b(\w+)\s*:\s*void\b/g, '$1')
-    processed = processed.replace(/\b(\w+)\s*:\s*\w+\[\]\b/g, '$1')
-    processed = processed.replace(/\b(\w+)\s*:\s*\w+(\s*\|\s*\w+)+\b/g, '$1')
-    processed = processed.replace(/\b(\w+)\s*:\s*\w+\b(?!\()/g, '$1')
-    
-    processed = processed.replace(/<(\w+)(\s+[^>]*)?\s*:\s*\w+/g, '<$1$2')
+    processed = processed.replace(/const\s+(\w+)\s*=\s*\([^)]*\)\s*:\s*[^=]+\s*=>/g, (match) => {
+      const funcName = match.match(/const\s+(\w+)/)?.[1] || ''
+      const params = match.match(/\(([^)]*)\)/)?.[1] || ''
+      const cleanParams = params.replace(/\w+\s*:\s*[^,)]+/g, (param) => {
+        return param.split(':')[0].trim()
+      })
+      return `const ${funcName} = (${cleanParams}) =>`
+    })
 
     processed = processed.replace(/export\s+default\s+function\s+(\w+)/g, 'function $1; window.__DefaultComponent__ = $1; function $1')
     processed = processed.replace(/export\s+default\s+(\w+)/g, 'window.__DefaultComponent__ = $1;')
