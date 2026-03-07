@@ -18,7 +18,7 @@ export async function reviewCodeWithLLM(
   callLLM: (prompt: string, large: boolean) => Promise<string>
 ): Promise<CodeReviewResult> {
   try {
-    const reviewPrompt = `You are a code reviewer specialized in React/TypeScript. Review the following code and identify syntax errors.
+    const reviewPrompt = `You are a code reviewer and fixer specialized in React/TypeScript. Your job is to identify AND FIX syntax errors in the code.
 
 File: ${filePath}
 
@@ -27,32 +27,79 @@ Code:
 ${code}
 \`\`\`
 
-Check for these common issues:
-1. Event handler syntax: MUST use (e: React.EventType<HTMLElement>) NOT (e<HTMLElement>)
-2. Arrow function syntax in JSX: MUST use => NOT =
-3. JSX attribute spacing: Each attribute must be separated with spaces
-4. Self-closing tags: Must end with />
-5. JSX nesting: No <p> or <div> inside <h1>-<h6>, no block elements in <p>
-6. Matching tags: All opening tags must have matching closing tags with SAME tag name
-7. Missing imports: All components/hooks must be imported
-8. Label/input structure: <label> cannot wrap <input>
+CRITICAL SYNTAX RULES TO CHECK AND FIX:
 
-Return a JSON object with this structure:
+1. ❌ Event handler syntax (e<Type>) is INVALID:
+   WRONG: const handleClick = (e<HTMLButtonElement>) => {}
+   WRONG: const handleChange = (e<HTMLInputElement>) => {}
+   CORRECT: const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {}
+   CORRECT: const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {}
+
+2. ❌ Arrow functions in JSX must use => not =:
+   WRONG: <button onClick={() = doSomething()}>
+   WRONG: <button onClick={() = className="..."> doSomething()}>
+   CORRECT: <button onClick={() => doSomething()}>
+
+3. ❌ JSX attributes must be properly spaced:
+   WRONG: <button onClick={handleClick}className="btn">
+   WRONG: <div className="container"style={{color: 'red'}}>
+   CORRECT: <button onClick={handleClick} className="btn">
+   CORRECT: <div className="container" style={{color: 'red'}}>
+
+4. ❌ Self-closing tags must end with />:
+   WRONG: <input type="text">
+   WRONG: <br>
+   CORRECT: <input type="text" />
+   CORRECT: <br />
+
+5. ❌ JSX nesting rules - headings and paragraphs can ONLY contain inline elements:
+   WRONG: <h1>Title<p>Text</p></h1>
+   WRONG: <h1>Title<div>Text</div></h1>
+   WRONG: <p>Text<div>More</div></p>
+   CORRECT: <h1>Title</h1><p>Text</p>
+   CORRECT: <div><h1>Title</h1><p>Text</p></div>
+
+6. ❌ Every opening tag MUST have a matching closing tag with SAME tag name:
+   WRONG: <h1>Title</p>
+   WRONG: <Button>Click</button>
+   WRONG: <div>Content</i>
+   CORRECT: <h1>Title</h1>
+   CORRECT: <Button>Click</Button>
+   CORRECT: <div>Content</div>
+
+7. ❌ Labels cannot wrap inputs:
+   WRONG: <label>Name<input /></label>
+   CORRECT: <label>Name</label><input />
+
+8. ❌ Missing imports - check for:
+   - Components used but not imported (Input, Button, Card, etc.)
+   - Hooks used but not imported (useKV from '@github/spark/hooks')
+   - React hooks (useState, useEffect from 'react')
+
+YOUR TASK:
+1. Scan the entire code for ALL of the above issues
+2. FIX every issue you find
+3. Return the COMPLETE corrected code
+
+Return ONLY a valid JSON object with this EXACT structure:
 {
-  "hasErrors": boolean,
+  "hasErrors": true/false,
   "issues": [
     {
-      "line": number (optional),
-      "severity": "error" | "warning",
-      "message": "description of the issue",
-      "suggestion": "how to fix it (optional)"
+      "line": 10,
+      "severity": "error",
+      "message": "Event handler uses invalid syntax (e<Type>)",
+      "suggestion": "Change to (e: React.ChangeEvent<HTMLInputElement>)"
     }
   ],
-  "fixedCode": "complete fixed code if errors were found, null otherwise"
+  "fixedCode": "THE COMPLETE CORRECTED CODE HERE - include ALL lines, not just the changed parts"
 }
 
-If no errors are found, set hasErrors to false and fixedCode to null.
-If errors are found, provide the complete corrected code in fixedCode.`
+IMPORTANT:
+- If hasErrors is true, fixedCode MUST contain the COMPLETE corrected code
+- fixedCode should be null ONLY if hasErrors is false
+- fixedCode must be a string with the entire file content, properly escaped for JSON
+- Do NOT truncate or abbreviate the code in fixedCode`
 
     const result = await callLLM(reviewPrompt, false)
     const parsed = JSON.parse(result) as CodeReviewResult
