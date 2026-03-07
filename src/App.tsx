@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -18,6 +18,7 @@ import { SuggestionCard } from '@/components/SuggestionCard'
 import { GenerationHistory } from '@/components/GenerationHistory'
 import { LivePreview } from '@/components/LivePreview'
 import { exportAsZip } from '@/lib/export'
+import { loadTemplateFiles, getTemplateStructureDescription, type TemplateFile } from '@/lib/template-loader'
 
 const MODELS = [
   { id: 'gpt-4o',                              label: 'GPT-4o',                    provider: 'openai' },
@@ -44,6 +45,22 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('code')
   const [selectedModel, setSelectedModel] = useState<ModelId>('gpt-4o')
   const [customModelId, setCustomModelId] = useState('')
+  const [templateFiles, setTemplateFiles] = useState<TemplateFile[]>([])
+  const [isLoadingTemplate, setIsLoadingTemplate] = useState(true)
+
+  useEffect(() => {
+    loadTemplateFiles()
+      .then(files => {
+        setTemplateFiles(files)
+        setIsLoadingTemplate(false)
+        console.log(`Loaded ${files.length} template files`)
+      })
+      .catch(error => {
+        console.error('Failed to load template:', error)
+        setIsLoadingTemplate(false)
+        toast.error('Failed to load Spark template')
+      })
+  }, [])
 
   const handlePATConnect = async () => {
     if (!pat.trim()) {
@@ -167,80 +184,68 @@ Example format:
       return
     }
 
+    if (templateFiles.length === 0) {
+      toast.error('Template not loaded yet')
+      return
+    }
+
     setIsGenerating(true)
     setSuggestions([])
 
     try {
-      const generationPromptText = `You are an expert at creating Spark applications using the github/spark-template structure (https://github.com/github/spark-template).
+      const templateStructure = getTemplateStructureDescription(templateFiles)
+      
+      const templateContext = templateFiles.map(f => `
+File: ${f.path}
+\`\`\`${f.language}
+${f.content}
+\`\`\`
+`).join('\n\n')
+
+      const generationPromptText = `You are an expert at creating Spark applications using the github/spark-template structure.
 
 Generate a complete, production-ready web application based on this prompt: "${prompt}"
 
-SPARK TEMPLATE STRUCTURE:
-The spark-template is a React + TypeScript + Vite application with:
-- Main component: src/App.tsx (default export, NOT mounted - runtime handles it)
-- Styling: src/index.css (Tailwind + custom theme variables)
-- Additional components: src/components/* (organize in subdirectories)
-- Pre-installed shadcn/ui components: src/components/ui/* (DO NOT modify these)
-- Hooks: src/hooks/* (custom React hooks)
-- Utilities: src/lib/* (helper functions)
+${templateStructure}
 
-REQUIRED FILES TO GENERATE:
-1. src/App.tsx - Main component with default export
-2. src/index.css - Theme variables and Tailwind imports (MUST include @import 'tailwindcss'; and @import "tw-animate-css";)
-3. Additional component files in src/components/* as needed
+TEMPLATE FILES PROVIDED:
+Below are the actual template files you should use as the base structure. You MUST maintain this structure and return ALL files, modified or not.
+
+${templateContext}
 
 AVAILABLE LIBRARIES ONLY (already installed in spark-template):
 - react (useState, useEffect, useRef, useMemo, useCallback)
 - @phosphor-icons/react - Icons ONLY from this library. Import like: import { Heart, Star, User } from '@phosphor-icons/react'
-- shadcn/ui components via @/components/ui/* - Available: button, card, input, textarea, select, dialog, tabs, badge, avatar, scroll-area, separator, checkbox, label, slider, switch, tooltip, popover, dropdown-menu, alert, progress, skeleton, accordion, alert-dialog, aspect-ratio, calendar, carousel, chart, collapsible, command, context-menu, drawer, form, hover-card, input-otp, menubar, navigation-menu, pagination, radio-group, resizable, sheet, sidebar, sonner, table, toggle, toggle-group
-- @github/spark/hooks - useKV hook for persistent storage
+- shadcn/ui components via @/components/ui/* - Available: button, card, input, textarea, select, dialog, tabs, badge, avatar, scroll-area, separator, checkbox, label, slider, switch, tooltip, popover, dropdown-menu, alert, progress, skeleton, and more
+- @github/spark/hooks - useKV hook for persistent storage: const [data, setData] = useKV('key', defaultValue)
 - tailwindcss - Use utility classes, theme colors (bg-background, text-foreground, bg-primary, etc.)
 - sonner - Toast notifications: import { toast } from 'sonner'; toast.success('Message')
 - framer-motion - Animations (use sparingly)
 
 CRITICAL RULES:
-1. App.tsx MUST have a default export: export default function App() { ... }
-2. App.tsx should NOT mount itself (no ReactDOM.render) - the runtime handles mounting
-3. ONLY use @phosphor-icons/react for icons - NEVER lucide-react, @heroicons, react-icons, or any other icon library
-4. Every import must be from the available libraries above
-5. Use Tailwind theme colors (bg-primary, text-foreground, etc.) defined in index.css
-6. For persistent data, use useKV from @github/spark/hooks: const [data, setData] = useKV('key', defaultValue)
-7. For temporary state, use regular useState
-8. DO NOT use external HTTP APIs, fetch calls to third-party services, or CDN links
-9. DO NOT create separate component files unless the app truly needs them (prefer keeping components in App.tsx for simple apps)
-10. TypeScript: NEVER write "const Component = <T>(props) =>" - use function Component(props: Props) instead
-
-STYLING REQUIREMENTS:
-- Include proper theme variables in index.css using oklch colors
-- Use the @theme block to map CSS variables to Tailwind
-- Example theme structure in index.css:
-  :root {
-    --background: oklch(0.98 0.01 250);
-    --foreground: oklch(0.15 0.01 250);
-    --primary: oklch(0.45 0.20 250);
-    --primary-foreground: oklch(0.98 0 0);
-    /* ... other theme colors */
-    --radius: 0.5rem;
-  }
-  @theme {
-    --color-background: var(--background);
-    --color-foreground: var(--foreground);
-    /* ... map all theme colors */
-  }
+1. Return ALL template files in your response, even if unchanged
+2. Modify src/App.tsx to implement the requested application
+3. Modify src/index.css to add appropriate theme colors using oklch
+4. NEVER modify src/main.tsx or src/main.css (structural files)
+5. ONLY use @phosphor-icons/react for icons - NEVER lucide-react or other icon libraries
+6. Use useKV from @github/spark/hooks for persistent data
+7. DO NOT use external HTTP APIs or CDN links
+8. TypeScript: Use function Component(props: Props) instead of const Component = <T>(props) =>
 
 Return ONLY valid JSON (no markdown, no code blocks) with this exact structure:
 {
   "files": [
     {
       "path": "src/App.tsx",
-      "content": "complete file content with all imports and default export",
+      "content": "complete modified file content",
       "language": "typescript"
     },
     {
       "path": "src/index.css",
-      "content": "complete CSS with @import 'tailwindcss'; @import 'tw-animate-css'; and theme variables",
+      "content": "complete modified CSS",
       "language": "css"
-    }
+    },
+    ... all other template files (modified or unchanged)
   ]
 }
 
@@ -298,18 +303,26 @@ Generate a functional, polished application following these exact specifications
     setPrompt(newPrompt)
 
     try {
+      const currentFiles = currentGeneration.files.map(f => `
+File: ${f.path}
+\`\`\`${f.language}
+${f.content}
+\`\`\`
+`).join('\n\n')
+
       const generationPromptText = `You are improving an existing Spark application (github/spark-template).
 
 Original prompt: "${currentGeneration.prompt}"
 Improvement requested: ${suggestion.title} - ${suggestion.description}
 
-Current files:
-${currentGeneration.files.map(f => `${f.path}:\n${f.content.substring(0, 500)}...`).join('\n\n')}
+CURRENT APPLICATION FILES:
+${currentFiles}
 
 SPARK TEMPLATE REQUIREMENTS:
+- Maintain the complete file structure
 - App.tsx MUST have a default export and should NOT mount itself
-- Use ONLY libraries already in spark-template (see list below)
-- Maintain existing theme structure in index.css with @import 'tailwindcss' and @import 'tw-animate-css'
+- Use ONLY libraries already in spark-template
+- Maintain existing theme structure in index.css
 
 AVAILABLE LIBRARIES (already installed):
 - react (useState, useEffect, useRef, useMemo, useCallback)
@@ -321,6 +334,7 @@ AVAILABLE LIBRARIES (already installed):
 - framer-motion - Animations (use sparingly)
 
 CRITICAL RULES:
+- Return ALL files in your response, even if unchanged
 - NEVER import from lucide-react, @heroicons, react-icons, or any other icon library not listed
 - Every import must be from the available libraries above
 - NO external API calls or CDN links
@@ -333,7 +347,8 @@ Apply the requested improvement while maintaining all existing functionality. Re
       "path": "src/App.tsx",
       "content": "complete updated file content",
       "language": "typescript"
-    }
+    },
+    ... all other files (modified or unchanged)
   ]
 }`
 
@@ -506,7 +521,7 @@ Apply the requested improvement while maintaining all existing functionality. Re
           </div>
           <Button 
             onClick={handleGenerate}
-            disabled={isGenerating || !prompt.trim()}
+            disabled={isGenerating || !prompt.trim() || isLoadingTemplate}
             className="w-full gradient-accent"
             size="lg"
           >
@@ -514,6 +529,11 @@ Apply the requested improvement while maintaining all existing functionality. Re
               <>
                 <div className="w-5 h-5 border-2 border-accent-foreground/20 border-t-accent-foreground rounded-full animate-spin mr-2" />
                 Generating...
+              </>
+            ) : isLoadingTemplate ? (
+              <>
+                <div className="w-5 h-5 border-2 border-accent-foreground/20 border-t-accent-foreground rounded-full animate-spin mr-2" />
+                Loading template...
               </>
             ) : (
               <>
