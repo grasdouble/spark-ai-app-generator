@@ -19,6 +19,7 @@ import { GenerationHistory } from '@/components/GenerationHistory'
 import { LivePreview } from '@/components/LivePreview'
 import { exportAsZip } from '@/lib/export'
 import { loadTemplateFiles, getTemplateStructureDescription, type TemplateFile } from '@/lib/template-loader'
+import { reviewGeneratedFiles } from '@/lib/code-reviewer'
 
 const MODELS = [
   { id: 'gpt-4o',                              label: 'GPT-4o',                         provider: 'openai' },
@@ -361,12 +362,21 @@ Add additional files only if needed for custom components.`
       }
 
       const generatedFiles = parsed.files as TemplateFile[]
+      
+      toast.info('Reviewing generated code for errors...')
+      const reviewResult = await reviewGeneratedFiles(generatedFiles, callLLM)
+      
+      if (reviewResult.totalIssues > 0) {
+        toast.success(`Fixed ${reviewResult.totalIssues} syntax issue(s) in ${reviewResult.fixedFiles.length} file(s)`)
+      }
+      
+      const reviewedFiles = reviewResult.files
       const allFiles = templateFiles.map(templateFile => {
-        const generatedFile = generatedFiles.find((f: TemplateFile) => f.path === templateFile.path)
+        const generatedFile = reviewedFiles.find((f: TemplateFile) => f.path === templateFile.path)
         return generatedFile || templateFile
       })
 
-      generatedFiles.forEach((genFile: TemplateFile) => {
+      reviewedFiles.forEach((genFile: TemplateFile) => {
         if (!templateFiles.find(tf => tf.path === genFile.path)) {
           allFiles.push(genFile)
         }
@@ -525,12 +535,21 @@ Return ONLY valid JSON with modified files:
       const result = await callLLM(generationPromptText, true)
       const parsed = JSON.parse(result)
 
+      toast.info('Reviewing improved code for errors...')
+      const reviewResult = await reviewGeneratedFiles(parsed.files as TemplateFile[], callLLM)
+      
+      if (reviewResult.totalIssues > 0) {
+        toast.success(`Fixed ${reviewResult.totalIssues} syntax issue(s) in ${reviewResult.fixedFiles.length} file(s)`)
+      }
+      
+      const reviewedFiles = reviewResult.files
+
       const updatedFiles = currentGeneration.files.map(existingFile => {
-        const modifiedFile = (parsed.files as TemplateFile[]).find((f: TemplateFile) => f.path === existingFile.path)
+        const modifiedFile = reviewedFiles.find((f: TemplateFile) => f.path === existingFile.path)
         return modifiedFile || existingFile
       })
 
-      ;(parsed.files as TemplateFile[]).forEach((newFile: TemplateFile) => {
+      reviewedFiles.forEach((newFile: TemplateFile) => {
         if (!currentGeneration.files.find(f => f.path === newFile.path)) {
           updatedFiles.push(newFile)
         }
