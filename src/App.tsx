@@ -261,32 +261,29 @@ CRITICAL RULES:
 - Input change handlers should use React.ChangeEvent<HTMLInputElement>
 - Button click handlers should use React.MouseEvent<HTMLButtonElement>
 
-JSX NESTING RULES (CRITICAL - SYNTAX ERRORS IF VIOLATED):
-- Heading tags (h1-h6) CANNOT contain ANY block elements or components
-  * WRONG: <h1>Title<p>Description</p></h1> ❌
-  * WRONG: <h1>Title<Card>Content</Card></h1> ❌
-  * WRONG: <h1>Title<Button>Click</Button></h1> ❌
-  * CORRECT: <h1>Title</h1><p>Description</p> ✅
-- Paragraph tags (p) CANNOT contain block elements or shadcn components
-  * WRONG: <p>Text<Card>Content</Card></p> ❌
-  * CORRECT: <p>Text</p><Card>Content</Card> ✅
-- Inline elements (span, a, label) CANNOT contain block elements
-  * WRONG: <span><div>Content</div></span> ❌
-  * CORRECT: <span>Content</span><div>More</div> ✅
-- Label tags MUST be properly closed before any other elements
-  * WRONG: <label>Name<input /></div> ❌
-  * WRONG: <label>Name<input className="..." /></div> ❌
-  * CORRECT: <label>Name</label><input className="..." /> ✅
-  * CORRECT: <div><label>Name</label><input /></div> ✅
-- Components CANNOT be nested inside same component type
-  * WRONG: <Card><Card>Nested</Card></Card> ❌
-  * WRONG: <Button><Button>Click</Button></Button> ❌
-  * CORRECT: <Card>Content</Card><Card>More</Card> ✅
-- ALWAYS close tags immediately after their content before starting new elements
-  * Pattern: <Tag>Content</Tag>\n<NextTag>...
-- Self-closing tags must use /> syntax
-- Multiple elements in heading: <h1>Text<span>More</span><div>Block</div></h1> ❌
-  * MUST BE: <h1>Text <span>More</span></h1><div>Block</div> ✅
+⚠️ JSX NESTING RULES - BREAKING THESE CAUSES SYNTAX ERRORS! ⚠️
+
+RULE #1: Heading tags (h1-h6) can ONLY contain text and inline elements (span, strong, em)
+  ❌ WRONG: <h1>Title<p>Text</p></h1>
+  ❌ WRONG: <h1>Title<div>Text</div></h1>
+  ✅ CORRECT: <h1>Title</h1>\n<p>Text</p>
+
+RULE #2: Paragraph tags (p) can ONLY contain text and inline elements
+  ❌ WRONG: <p>Text<div>More</div></p>
+  ✅ CORRECT: <p>Text</p>\n<div>More</div>
+
+RULE #3: Label tags must close immediately, cannot wrap inputs
+  ❌ WRONG: <label>Name<input /></label>
+  ✅ CORRECT: <label>Name</label>\n<input />
+
+RULE #4: Every opening tag MUST have a matching closing tag
+  ❌ WRONG: <h1>Title\n<p>Text</p>
+  ✅ CORRECT: <h1>Title</h1>\n<p>Text</p>
+
+VALIDATION: Before returning code, verify:
+- NO <p> or <div> inside <h1>-<h6>
+- ALL <label> tags closed before <input>
+- EVERY opening tag has matching closing tag
 
 Return ONLY valid JSON with this structure:
 {
@@ -412,32 +409,29 @@ CRITICAL RULES:
 - Input change handlers should use React.ChangeEvent<HTMLInputElement>
 - Button click handlers should use React.MouseEvent<HTMLButtonElement>
 
-JSX NESTING RULES (CRITICAL - SYNTAX ERRORS IF VIOLATED):
-- Heading tags (h1-h6) CANNOT contain ANY block elements or components
-  * WRONG: <h1>Title<p>Description</p></h1> ❌
-  * WRONG: <h1>Title<Card>Content</Card></h1> ❌
-  * WRONG: <h1>Title<Button>Click</Button></h1> ❌
-  * CORRECT: <h1>Title</h1><p>Description</p> ✅
-- Paragraph tags (p) CANNOT contain block elements or shadcn components
-  * WRONG: <p>Text<Card>Content</Card></p> ❌
-  * CORRECT: <p>Text</p><Card>Content</Card> ✅
-- Inline elements (span, a, label) CANNOT contain block elements
-  * WRONG: <span><div>Content</div></span> ❌
-  * CORRECT: <span>Content</span><div>More</div> ✅
-- Label tags MUST be properly closed before any other elements
-  * WRONG: <label>Name<input /></div> ❌
-  * WRONG: <label>Name<input className="..." /></div> ❌
-  * CORRECT: <label>Name</label><input className="..." /> ✅
-  * CORRECT: <div><label>Name</label><input /></div> ✅
-- Components CANNOT be nested inside same component type
-  * WRONG: <Card><Card>Nested</Card></Card> ❌
-  * WRONG: <Button><Button>Click</Button></Button> ❌
-  * CORRECT: <Card>Content</Card><Card>More</Card> ✅
-- ALWAYS close tags immediately after their content before starting new elements
-  * Pattern: <Tag>Content</Tag>\n<NextTag>...
-- Self-closing tags must use /> syntax
-- Multiple elements in heading: <h1>Text<span>More</span><div>Block</div></h1> ❌
-  * MUST BE: <h1>Text <span>More</span></h1><div>Block</div> ✅
+⚠️ JSX NESTING RULES - BREAKING THESE CAUSES SYNTAX ERRORS! ⚠️
+
+RULE #1: Heading tags (h1-h6) can ONLY contain text and inline elements (span, strong, em)
+  ❌ WRONG: <h1>Title<p>Text</p></h1>
+  ❌ WRONG: <h1>Title<div>Text</div></h1>
+  ✅ CORRECT: <h1>Title</h1>\n<p>Text</p>
+
+RULE #2: Paragraph tags (p) can ONLY contain text and inline elements
+  ❌ WRONG: <p>Text<div>More</div></p>
+  ✅ CORRECT: <p>Text</p>\n<div>More</div>
+
+RULE #3: Label tags must close immediately, cannot wrap inputs
+  ❌ WRONG: <label>Name<input /></label>
+  ✅ CORRECT: <label>Name</label>\n<input />
+
+RULE #4: Every opening tag MUST have a matching closing tag
+  ❌ WRONG: <h1>Title\n<p>Text</p>
+  ✅ CORRECT: <h1>Title</h1>\n<p>Text</p>
+
+VALIDATION: Before returning code, verify:
+- NO <p> or <div> inside <h1>-<h6>
+- ALL <label> tags closed before <input>
+- EVERY opening tag has matching closing tag
 
 Return ONLY valid JSON with modified files:
 {
