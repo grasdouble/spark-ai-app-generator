@@ -209,6 +209,36 @@ function fixMalformedJSX(code: string): FormattingResult {
     fixed = true
   }
 
+  const headingWithParagraphPattern = /<(h[1-6])([^>]*)>([^<]*)\s*<p([^>]*)>/gi
+  if (headingWithParagraphPattern.test(fixedCode)) {
+    fixedCode = fixedCode.replace(
+      /<(h[1-6])([^>]*)>([^<]*)\s*<p([^>]*)>/gi,
+      '<$1$2>$3</$1>\n        <p$4>'
+    )
+    issues.push('Fixed unclosed heading tag with paragraph inside')
+    fixed = true
+  }
+
+  const headingWithDiv = /<(h[1-6])([^>]*)>([^<]*)\s*<div([^>]*)>/gi
+  if (headingWithDiv.test(fixedCode)) {
+    fixedCode = fixedCode.replace(
+      /<(h[1-6])([^>]*)>([^<]*)\s*<div([^>]*)>/gi,
+      '<$1$2>$3</$1>\n        <div$4>'
+    )
+    issues.push('Fixed unclosed heading tag with div inside')
+    fixed = true
+  }
+
+  const paragraphWithParagraph = /<p([^>]*)>([^<]*)\s*<p([^>]*)>/gi
+  if (paragraphWithParagraph.test(fixedCode)) {
+    fixedCode = fixedCode.replace(
+      /<p([^>]*)>([^<]*)\s*<p([^>]*)>/gi,
+      '<p$1>$2</p>\n        <p$3>'
+    )
+    issues.push('Fixed unclosed paragraph tag')
+    fixed = true
+  }
+
   const unclosedTags = /<(\w+)([^>]*)>(?!.*<\/\1>)/g
   const selfClosingTags = ['img', 'input', 'br', 'hr', 'meta', 'link', 'area', 'base', 'col', 'embed', 'param', 'source', 'track', 'wbr']
   

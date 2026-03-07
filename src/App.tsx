@@ -260,6 +260,9 @@ CRITICAL RULES:
 - Form submission handlers should use React.FormEvent<HTMLFormElement>
 - Input change handlers should use React.ChangeEvent<HTMLInputElement>
 - Button click handlers should use React.MouseEvent<HTMLButtonElement>
+- ALL JSX tags MUST be properly closed - heading tags (h1-h6) cannot contain block elements like <p> or <div>
+- Close heading tags immediately after their text content, then start new elements on separate lines
+- Example: <h1>Title</h1> followed by <p>Description</p>, NOT <h1>Title<p>Description</p>
 
 Return ONLY valid JSON with this structure:
 {
@@ -384,6 +387,9 @@ CRITICAL RULES:
 - Form submission handlers should use React.FormEvent<HTMLFormElement>
 - Input change handlers should use React.ChangeEvent<HTMLInputElement>
 - Button click handlers should use React.MouseEvent<HTMLButtonElement>
+- ALL JSX tags MUST be properly closed - heading tags (h1-h6) cannot contain block elements like <p> or <div>
+- Close heading tags immediately after their text content, then start new elements on separate lines
+- Example: <h1>Title</h1> followed by <p>Description</p>, NOT <h1>Title<p>Description</p>
 
 Return ONLY valid JSON with modified files:
 {
