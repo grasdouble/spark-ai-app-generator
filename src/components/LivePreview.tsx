@@ -4,7 +4,6 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ArrowClockwise, Warning, CheckCircle, Wrench } from '@phosphor-icons/react'
 import type { GeneratedFile } from '@/types'
-import { formatAndFixCode } from '@/lib/code-formatter'
 
 interface LivePreviewProps {
   files: GeneratedFile[]
@@ -64,6 +63,14 @@ export function LivePreview({ files }: LivePreviewProps) {
     <title>Preview</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script>
+      Babel.registerPreset('tsx', {
+        presets: [
+          [Babel.availablePresets['react']],
+          [Babel.availablePresets['typescript'], { isTSX: true, allExtensions: true }]
+        ]
+      });
+    </script>
     <style>
       * {
         margin: 0;
@@ -89,7 +96,7 @@ export function LivePreview({ files }: LivePreviewProps) {
 <body>
     <div id="root"></div>
     
-    <script type="text/babel" data-type="module">
+    <script type="text/babel" data-type="module" data-presets="tsx">
       (async () => {
         const React = await import('https://esm.sh/react@18.2.0');
         const ReactDOM = await import('https://esm.sh/react-dom@18.2.0/client');
@@ -498,6 +505,39 @@ export function LivePreview({ files }: LivePreviewProps) {
             }, children);
           };
           
+          const Button = ({ children, className, variant, size, asChild, ...props }) => {
+            return React.createElement('button', { className: className || '', ...props }, children);
+          };
+
+          const Card = ({ children, className, ...props }) => {
+            return React.createElement('div', { className: \`border border-gray-200 rounded-xl bg-white shadow-sm \${className || ''}\`, ...props }, children);
+          };
+          const CardHeader = ({ children, className, ...props }) => React.createElement('div', { className: \`p-6 pb-2 \${className || ''}\`, ...props }, children);
+          const CardTitle = ({ children, className, ...props }) => React.createElement('h3', { className: \`text-lg font-semibold \${className || ''}\`, ...props }, children);
+          const CardDescription = ({ children, className, ...props }) => React.createElement('p', { className: \`text-sm text-gray-500 \${className || ''}\`, ...props }, children);
+          const CardContent = ({ children, className, ...props }) => React.createElement('div', { className: \`p-6 pt-0 \${className || ''}\`, ...props }, children);
+          const CardFooter = ({ children, className, ...props }) => React.createElement('div', { className: \`p-6 pt-0 flex items-center \${className || ''}\`, ...props }, children);
+
+          const Input = ({ className, ...props }) => {
+            return React.createElement('input', { className: \`px-3 py-2 border border-gray-200 rounded-md w-full focus:outline-none focus:ring-2 focus:ring-indigo-500 \${className || ''}\`, ...props });
+          };
+
+          const Textarea = ({ className, ...props }) => {
+            return React.createElement('textarea', { className: \`px-3 py-2 border border-gray-200 rounded-md w-full min-h-[100px] focus:outline-none focus:ring-2 focus:ring-indigo-500 \${className || ''}\`, ...props });
+          };
+
+          const Badge = ({ children, className, variant, ...props }) => {
+            return React.createElement('span', { className: \`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-100 text-indigo-800 \${className || ''}\`, ...props }, children);
+          };
+
+          const Separator = ({ className, ...props }) => {
+            return React.createElement('div', { className: \`border-t border-gray-200 my-4 \${className || ''}\`, ...props });
+          };
+
+          const Label = ({ children, className, ...props }) => {
+            return React.createElement('label', { className: \`text-sm font-medium \${className || ''}\`, ...props }, children);
+          };
+
           ${allComponentCode}
           
           ${appCode}
@@ -547,135 +587,14 @@ export function LivePreview({ files }: LivePreviewProps) {
   }
 
   const processTypescriptForPreview = (code: string): string => {
-    const formattingResult = formatAndFixCode(code, 'typescript')
-    
-    if (formattingResult.fixed && formattingResult.issues.length > 0) {
-      setFixedIssues(prev => [...prev, ...formattingResult.issues])
-    }
-    
-    let processed = formattingResult.code
+    let processed = code
 
     processed = processed.replace(/import\s+.*?from\s+['"].*?['"]\s*;?\n?/g, '')
-
-    processed = processed.replace(/interface\s+\w+\s*\{[^}]*\}/gs, '')
-    processed = processed.replace(/type\s+\w+\s*=\s*[^;\n]+;?/g, '')
-
-    processed = processed.replace(/\b(const|let|var)\s+(\w+)\s*:\s*[^=]+=/g, (match, keyword, varName) => {
-      return `${keyword} ${varName} =`
-    })
-
-    processed = processed.replace(/\(([^)]+)\)\s*:\s*[^=>{]+\s*=>/g, (match, params) => {
-      const cleanParams = params.replace(/(\w+)\s*:\s*[^,)]+/g, '$1')
-      return `(${cleanParams}) =>`
-    })
-    
-    processed = processed.replace(/(\w+)<[^>]+>/g, (match, varName) => {
-      if (['React', 'useState', 'useEffect', 'Array', 'Set', 'Map', 'Promise'].includes(varName)) {
-        return match
-      }
-      return varName
-    })
-    
-    processed = processed.replace(/:\s*React\.ReactNode\b/g, '')
-    processed = processed.replace(/:\s*React\.\w+\b/g, '')
-    processed = processed.replace(/:\s*JSX\.Element\b/g, '')
-    processed = processed.replace(/:\s*(ChangeEvent|FormEvent|MouseEvent|KeyboardEvent|FocusEvent|SyntheticEvent)<[^>]+>/g, '')
-    processed = processed.replace(/:\s*(string|number|boolean|any|void|null|undefined)\b/g, '')
-    processed = processed.replace(/:\s*\w+\[\]/g, '')
-    
-    processed = processed.replace(/\bfunction\s+(\w+)\s*\([^)]*\)\s*:\s*[^{]+\{/g, (match) => {
-      return match.replace(/\([^)]*\)/, (params) => {
-        return params.replace(/\w+\s*:\s*[^,)]+/g, (param) => {
-          return param.split(':')[0].trim()
-        })
-      }).replace(/\)\s*:\s*[^{]+\{/, ') {')
-    })
-    
-    processed = processed.replace(/const\s+(\w+)\s*=\s*\([^)]*\)\s*:\s*[^=]+\s*=>/g, (match) => {
-      const funcName = match.match(/const\s+(\w+)/)?.[1] || ''
-      const params = match.match(/\(([^)]*)\)/)?.[1] || ''
-      const cleanParams = params.replace(/\w+\s*:\s*[^,)]+/g, (param) => {
-        return param.split(':')[0].trim()
-      })
-      return `const ${funcName} = (${cleanParams}) =>`
-    })
 
     processed = processed.replace(/export\s+default\s+function\s+(\w+)/g, 'function $1; window.__DefaultComponent__ = $1; function $1')
     processed = processed.replace(/export\s+default\s+(\w+)/g, 'window.__DefaultComponent__ = $1;')
     processed = processed.replace(/export\s+function\s+(\w+)/g, 'function $1')
     processed = processed.replace(/export\s+const\s+(\w+)/g, 'const $1')
-
-    processed = processed.replace(/<Button(\s+[^>\/]*)?(\/)?>|<\/Button>|<\/button>/gi, (match, attrs, selfClose) => {
-      if (match.toLowerCase() === '</button>' || match === '</Button>') return '</button>'
-      const existingClass = attrs?.match(/className="([^"]*)"/)
-      const baseClasses = "px-4 py-2 rounded-md bg-indigo-600 text-white hover:bg-indigo-700 font-medium transition-colors"
-      const mergedClass = existingClass 
-        ? `${baseClasses} ${existingClass[1]}`
-        : baseClasses
-      const cleanedAttrs = attrs?.replace(/className="[^"]*"/, '') || ''
-      return selfClose 
-        ? `<button${cleanedAttrs} className="${mergedClass}" />`
-        : `<button${cleanedAttrs} className="${mergedClass}">`
-    })
-    
-    processed = processed.replace(/<Card(\s+[^>\/]*)?(\/)?>|<\/Card>/g, (match, attrs, selfClose) => {
-      if (match === '</Card>') return '</div>'
-      const existingClass = attrs?.match(/className="([^"]*)"/)
-      const baseClasses = "border border-gray-200 rounded-xl p-6 bg-white shadow-sm"
-      const mergedClass = existingClass 
-        ? `${baseClasses} ${existingClass[1]}`
-        : baseClasses
-      const cleanedAttrs = attrs?.replace(/className="[^"]*"/, '') || ''
-      return selfClose 
-        ? `<div${cleanedAttrs} className="${mergedClass}" />`
-        : `<div${cleanedAttrs} className="${mergedClass}">`
-    })
-    
-    processed = processed.replace(/<Input(\s+[^>\/]*)?\/>/g, (match, attrs) => {
-      const existingClass = attrs?.match(/className="([^"]*)"/)
-      const baseClasses = "px-3 py-2 border border-gray-200 rounded-md w-full focus:outline-none focus:ring-2 focus:ring-indigo-500"
-      const mergedClass = existingClass 
-        ? `${baseClasses} ${existingClass[1]}`
-        : baseClasses
-      const cleanedAttrs = attrs?.replace(/className="[^"]*"/, '') || ''
-      return `<input${cleanedAttrs} className="${mergedClass}" />`
-    })
-    
-    processed = processed.replace(/<Textarea(\s+[^>\/]*)?(\/)?>|<\/Textarea>/g, (match, attrs, selfClose) => {
-      if (match === '</Textarea>') return '</textarea>'
-      const existingClass = attrs?.match(/className="([^"]*)"/)
-      const baseClasses = "px-3 py-2 border border-gray-200 rounded-md w-full min-h-[100px] focus:outline-none focus:ring-2 focus:ring-indigo-500"
-      const mergedClass = existingClass 
-        ? `${baseClasses} ${existingClass[1]}`
-        : baseClasses
-      const cleanedAttrs = attrs?.replace(/className="[^"]*"/, '') || ''
-      return selfClose 
-        ? `<textarea${cleanedAttrs} className="${mergedClass}" />`
-        : `<textarea${cleanedAttrs} className="${mergedClass}">`
-    })
-    
-    processed = processed.replace(/<Badge(\s+[^>\/]*)?(\/)?>|<\/Badge>/g, (match, attrs, selfClose) => {
-      if (match === '</Badge>') return '</span>'
-      const existingClass = attrs?.match(/className="([^"]*)"/)
-      const baseClasses = "inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-100 text-indigo-800"
-      const mergedClass = existingClass 
-        ? `${baseClasses} ${existingClass[1]}`
-        : baseClasses
-      const cleanedAttrs = attrs?.replace(/className="[^"]*"/, '') || ''
-      return selfClose 
-        ? `<span${cleanedAttrs} className="${mergedClass}" />`
-        : `<span${cleanedAttrs} className="${mergedClass}">`
-    })
-    
-    processed = processed.replace(/<Separator(\s+[^>\/]*)?\/>/g, (match, attrs) => {
-      const existingClass = attrs?.match(/className="([^"]*)"/)
-      const baseClasses = "border-t border-gray-200 my-4"
-      const mergedClass = existingClass 
-        ? `${baseClasses} ${existingClass[1]}`
-        : baseClasses
-      const cleanedAttrs = attrs?.replace(/className="[^"]*"/, '') || ''
-      return `<div${cleanedAttrs} className="${mergedClass}"></div>`
-    })
 
     processed = processed.replace(/<Dialog(\s+[^>\/]*)?>/g, (match, attrs) => {
       return `<DialogWrapper${attrs || ''}>`
