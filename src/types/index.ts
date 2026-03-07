@@ -3,8 +3,7 @@ export interface GitHubUser {
   avatar_url: string
   name: string
   email?: string
-  pat?: string
-  authMethod: 'oauth' | 'pat'
+  pat: string
 }
 
 export interface GeneratedFile {

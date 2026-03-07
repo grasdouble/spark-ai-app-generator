@@ -148,6 +148,10 @@ export function LivePreview({ files }: LivePreviewProps) {
 
     processed = processed.replace(/interface\s+\w+\s*\{[^}]*\}/gs, '')
     processed = processed.replace(/type\s+\w+\s*=\s*[^;\n]+;?/g, '')
+
+    // Strip TypeScript generic type params from variable declarations
+    // e.g. `const Button<ButtonHTMLAttributes<HTMLButtonElement>>` → `const Button`
+    processed = processed.replace(/\b(const|let|var)\s+(\w+)\s*<(?:[^<>]|<[^<>]*>)*>/g, '$1 $2')
     
     processed = processed.replace(/:\s*React\.ReactNode/g, '')
     processed = processed.replace(/:\s*React\.\w+/g, '')

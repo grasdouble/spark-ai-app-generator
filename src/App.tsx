@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -7,9 +7,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
-import { Separator } from '@/components/ui/separator'
-import { GitBranch, Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal, DownloadSimple, Key } from '@phosphor-icons/react'
-import { useKV } from '@github/spark/hooks'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal, DownloadSimple, Key } from '@phosphor-icons/react'
+import { useLocalStorage } from '@/hooks/use-local-storage'
 import { toast } from 'sonner'
 import type { Generation, Suggestion, GitHubUser } from '@/types'
 import { FileTree } from '@/components/FileTree'
@@ -19,11 +19,20 @@ import { GenerationHistory } from '@/components/GenerationHistory'
 import { LivePreview } from '@/components/LivePreview'
 import { exportAsZip } from '@/lib/export'
 
+const MODELS = [
+  { id: 'gpt-4o',                              label: 'GPT-4o',                    provider: 'openai' },
+  { id: 'gpt-4o-mini',                         label: 'GPT-4o mini',               provider: 'openai' },
+  { id: 'o3-mini',                             label: 'o3-mini',                   provider: 'openai' },
+  { id: 'Meta-Llama-3.3-70B-Instruct',         label: 'Llama 3.3 70B',             provider: 'meta' },
+  { id: 'Mistral-large-2407',                  label: 'Mistral Large (2407)',       provider: 'mistral' },
+  { id: 'DeepSeek-R1',                         label: 'DeepSeek R1',               provider: 'deepseek' },
+  { id: 'custom',                              label: 'Autre (ID personnalisé)…',   provider: 'custom' },
+] as const
+
+type ModelId = typeof MODELS[number]['id']
+
 export default function App() {
   const [user, setUser] = useState<GitHubUser | null>(null)
-  const [savedUser, setSavedUser] = useKV<Omit<GitHubUser, 'pat'> | null>('spark-user', null)
-  const [isRestoring, setIsRestoring] = useState(true)
-  const [showPATForm, setShowPATForm] = useState(false)
   const [pat, setPat] = useState('')
   const [isConnectingPAT, setIsConnectingPAT] = useState(false)
   const [prompt, setPrompt] = useState('')
@@ -31,42 +40,10 @@ export default function App() {
   const [currentGeneration, setCurrentGeneration] = useState<Generation | null>(null)
   const [selectedFile, setSelectedFile] = useState<string | null>(null)
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
-  const [generations, setGenerations] = useKV<Generation[]>('spark-generations', [])
+  const [generations, setGenerations] = useLocalStorage<Generation[]>('spark-generations', [])
   const [activeTab, setActiveTab] = useState('code')
-
-  // Restore session from KV on mount
-  useEffect(() => {
-    if (savedUser && !user) {
-      // PAT sessions are not restored (token not persisted for security)
-      if (savedUser.authMethod === 'oauth') {
-        setUser(savedUser)
-      }
-    }
-    setIsRestoring(false)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [savedUser])
-
-  const handleGitHubConnect = async () => {
-    try {
-      const userData = await window.spark.user()
-      if (!userData) {
-        toast.error('Failed to retrieve user data')
-        return
-      }
-      const profile: Omit<GitHubUser, 'pat'> = {
-        login: userData.login,
-        avatar_url: userData.avatarUrl,
-        name: userData.login,
-        email: userData.email,
-        authMethod: 'oauth',
-      }
-      setUser(profile)
-      setSavedUser(profile)
-      toast.success('Connected to GitHub!')
-    } catch (error) {
-      toast.error('Failed to connect to GitHub')
-    }
-  }
+  const [selectedModel, setSelectedModel] = useState<ModelId>('gpt-4o')
+  const [customModelId, setCustomModelId] = useState('')
 
   const handlePATConnect = async () => {
     if (!pat.trim()) {
@@ -95,7 +72,6 @@ export default function App() {
         name: userData.name || userData.login,
         email: userData.email ?? undefined,
         pat,
-        authMethod: 'pat',
       })
       toast.success('Connected to GitHub!')
     } catch (error) {
@@ -105,13 +81,43 @@ export default function App() {
     }
   }
 
+  const callLLM = async (prompt: string, large = false): Promise<string> => {
+    const modelDef = MODELS.find(m => m.id === selectedModel)!
+    const resolvedId = selectedModel === 'custom'
+      ? customModelId.trim()
+      : selectedModel
+    if (!resolvedId) throw new Error('Please enter a custom model ID')
+    const modelId = (!large && modelDef.provider === 'openai' && resolvedId === 'gpt-4o')
+      ? 'gpt-4o-mini'
+      : resolvedId
+    const supportsJsonFormat = modelDef.provider === 'openai'
+    const res = await fetch('https://models.inference.ai.azure.com/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${user!.pat}`,
+      },
+      body: JSON.stringify({
+        model: modelId,
+        messages: [{ role: 'user', content: prompt }],
+        ...(supportsJsonFormat ? { response_format: { type: 'json_object' } } : {}),
+      }),
+    })
+    if (!res.ok) {
+      const text = await res.text().catch(() => res.statusText)
+      throw new Error(`GitHub Models error ${res.status}: ${text}`)
+    }
+    const data = await res.json()
+    return data.choices[0].message.content as string
+  }
+
   const generateSuggestions = async (generation: Generation) => {
     try {
       const fileList = generation.files.map(f => f.path).join(', ')
-      const promptText = window.spark.llmPrompt`You are analyzing a Spark application that was just generated. 
-      
+      const promptText = `You are analyzing a Spark application that was just generated.
+
 The prompt was: "${generation.prompt}"
-      
+
 The application contains these files: ${fileList}
 
 Generate exactly 3 actionable improvement suggestions for this application. Each suggestion should be:
@@ -129,8 +135,8 @@ Example format:
     {"title": "Improve mobile layout", "description": "Make the interface responsive with better mobile spacing"}
   ]
 }`
-      
-      const result = await window.spark.llm(promptText, 'gpt-4o-mini', true)
+
+      const result = await callLLM(promptText, false)
       const parsed = JSON.parse(result)
       
       const mappedSuggestions: Suggestion[] = parsed.suggestions.map((s: { title: string; description: string }, idx: number) => ({
@@ -165,7 +171,7 @@ Example format:
     setSuggestions([])
 
     try {
-      const generationPromptText = window.spark.llmPrompt`You are an expert at creating Spark applications. Generate a complete, production-ready web application based on this prompt: "${prompt}"
+      const generationPromptText = `You are an expert at creating Spark applications. Generate a complete, production-ready web application based on this prompt: "${prompt}"
 
 Use the spark-template structure as your base. Generate realistic, working code with:
 - Proper React components using TypeScript
@@ -173,6 +179,21 @@ Use the spark-template structure as your base. Generate realistic, working code 
 - Tailwind for styling with a cohesive theme
 - Proper state management (useState for temporary, useKV for persistent data)
 - Beautiful, modern UI design
+
+AVAILABLE LIBRARIES ONLY — do NOT import anything else:
+- react (useState, useEffect, useRef, useMemo, useCallback)
+- @phosphor-icons/react (e.g. import { IconName } from '@phosphor-icons/react') — use ONLY Phosphor icons, never lucide-react, heroicons, or any other icon library
+- shadcn/ui via @/components/ui/* (button, card, input, textarea, select, dialog, tabs, badge, avatar, scroll-area, separator, checkbox, label, slider, switch, tooltip, popover, dropdown-menu, alert, progress, skeleton)
+- @github/spark/hooks (useKV)
+- tailwindcss classes (no custom CSS files)
+- sonner (toast)
+
+STRICT RULES:
+- Every import must be from the above list. Never reference a component or icon that is not explicitly imported.
+- No import from lucide-react, @heroicons, react-icons, or any other icon library.
+- No external HTTP fetches or API calls in the generated app.
+- All icons must be from @phosphor-icons/react.
+- For React components, NEVER write "const ComponentName = " followed by a TypeScript generic in angle brackets (e.g. const Foo<Bar> is invalid). Use function ComponentName(props: Props) or const ComponentName = (props: Props) => instead.
 
 Return ONLY valid JSON (no markdown, no code blocks) with this exact structure:
 {
@@ -187,7 +208,7 @@ Return ONLY valid JSON (no markdown, no code blocks) with this exact structure:
 
 Focus on creating 3-5 essential files for this application. Make it functional and polished.`
 
-      const result = await window.spark.llm(generationPromptText, 'gpt-4o', true)
+      const result = await callLLM(generationPromptText, true)
       
       if (!result || result.trim() === '') {
         throw new Error('Empty response from LLM')
@@ -239,7 +260,7 @@ Focus on creating 3-5 essential files for this application. Make it functional a
     setPrompt(newPrompt)
 
     try {
-      const generationPromptText = window.spark.llmPrompt`You are improving an existing Spark application. 
+      const generationPromptText = `You are improving an existing Spark application.
 
 Original prompt: "${currentGeneration.prompt}"
 
@@ -248,9 +269,20 @@ Improvement requested: ${suggestion.title} - ${suggestion.description}
 Current files:
 ${currentGeneration.files.map(f => `${f.path}:\n${f.content.substring(0, 500)}...`).join('\n\n')}
 
+AVAILABLE LIBRARIES ONLY — do NOT import anything else:
+- react (useState, useEffect, useRef, useMemo, useCallback)
+- @phosphor-icons/react for icons — ONLY Phosphor icons, never lucide-react or any other icon library
+- shadcn/ui via @/components/ui/*
+- @github/spark/hooks (useKV)
+- tailwindcss classes
+- sonner (toast)
+
+Every import must be from the above list. Never reference a component or icon that is not explicitly imported.
+- For React components, NEVER write "const ComponentName = " followed by a TypeScript generic in angle brackets (e.g. const Foo<Bar> is invalid). Use function ComponentName(props: Props) or const ComponentName = (props: Props) => instead.
+
 Generate an updated version with this improvement applied. Return a JSON object with a "files" property containing the updated file array.`
 
-      const result = await window.spark.llm(generationPromptText, 'gpt-4o', true)
+      const result = await callLLM(generationPromptText, true)
       const parsed = JSON.parse(result)
 
       const generation: Generation = {
@@ -295,14 +327,6 @@ Generate an updated version with this improvement applied. Return a JSON object 
     }
   }
 
-  if (isRestoring) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="w-8 h-8 border-2 border-accent/20 border-t-accent rounded-full animate-spin" />
-      </div>
-    )
-  }
-
   if (!user) {
     return (
       <div className="min-h-screen flex items-center justify-center p-4">
@@ -318,77 +342,45 @@ Generate an updated version with this improvement applied. Return a JSON object 
               AI-powered application generator
             </p>
           </div>
-          <Button 
-            onClick={handleGitHubConnect} 
-            className="w-full gradient-accent"
-            size="lg"
-          >
-            <GitBranch size={20} weight="bold" className="mr-2" />
-            Connect GitHub
-          </Button>
-
-          <div className="flex items-center gap-3">
-            <Separator className="flex-1" />
-            <span className="text-xs text-muted-foreground">or</span>
-            <Separator className="flex-1" />
-          </div>
-
-          {!showPATForm ? (
-            <Button
-              variant="outline"
-              className="w-full"
-              size="lg"
-              onClick={() => setShowPATForm(true)}
-            >
-              <Key size={20} weight="bold" className="mr-2" />
-              Use a Personal Access Token
-            </Button>
-          ) : (
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium">
-                  Personal Access Token
-                </label>
-                <Input
-                  type="password"
-                  placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
-                  value={pat}
-                  onChange={(e) => setPat(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handlePATConnect()}
-                  autoFocus
-                />
-                <p className="text-xs text-muted-foreground">
-                  Scopes requis&nbsp;: <code>read:user</code>
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  className="flex-1"
-                  onClick={() => { setShowPATForm(false); setPat('') }}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  className="flex-1 gradient-accent"
-                  disabled={isConnectingPAT || !pat.trim()}
-                  onClick={handlePATConnect}
-                >
-                  {isConnectingPAT ? (
-                    <>
-                      <div className="w-4 h-4 border-2 border-accent-foreground/20 border-t-accent-foreground rounded-full animate-spin mr-2" />
-                      Connecting…
-                    </>
-                  ) : (
-                    <>
-                      <Key size={16} weight="bold" className="mr-2" />
-                      Connect
-                    </>
-                  )}
-                </Button>
-              </div>
+          <div className="space-y-3 text-left">
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium">
+                Personal Access Token
+              </label>
+              <Input
+                type="password"
+                placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
+                value={pat}
+                onChange={(e) => setPat(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handlePATConnect()}
+                autoFocus
+              />
+              <p className="text-xs text-muted-foreground">
+                Scopes requis&nbsp;: <code>read:user</code>, <code>models:read</code>
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Un abonnement <strong>GitHub Copilot</strong> est nécessaire pour accéder aux modèles IA.
+              </p>
             </div>
-          )}
+            <Button
+              className="w-full gradient-accent"
+              size="lg"
+              disabled={isConnectingPAT || !pat.trim()}
+              onClick={handlePATConnect}
+            >
+              {isConnectingPAT ? (
+                <>
+                  <div className="w-4 h-4 border-2 border-accent-foreground/20 border-t-accent-foreground rounded-full animate-spin mr-2" />
+                  Connecting…
+                </>
+              ) : (
+                <>
+                  <Key size={20} weight="bold" className="mr-2" />
+                  Connect with PAT
+                </>
+              )}
+            </Button>
+          </div>
         </Card>
       </div>
     )
@@ -411,12 +403,8 @@ Generate an updated version with this improvement applied. Return a JSON object 
             </Avatar>
             <div className="flex flex-col items-start">
               <span className="text-sm font-medium leading-tight">{user.login}</span>
-              <span className="text-xs text-muted-foreground leading-tight">
-                {user.authMethod === 'pat' ? (
-                  <span className="flex items-center gap-1"><Key size={10} /> PAT</span>
-                ) : (
-                  <span className="flex items-center gap-1"><GitBranch size={10} /> GitHub</span>
-                )}
+              <span className="text-xs text-muted-foreground leading-tight flex items-center gap-1">
+                <Key size={10} /> PAT
               </span>
             </div>
           </div>
@@ -437,6 +425,29 @@ Generate an updated version with this improvement applied. Return a JSON object 
               className="min-h-[120px] resize-none text-base"
               disabled={isGenerating}
             />
+          </div>
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+                <label className="text-sm text-muted-foreground whitespace-nowrap">Modèle IA</label>
+                <Select value={selectedModel} onValueChange={(v) => setSelectedModel(v as ModelId)}>
+                  <SelectTrigger className="w-64">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {MODELS.map(m => (
+                      <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            {selectedModel === 'custom' && (
+                <Input
+                  placeholder="ex : claude-3-7-sonnet, Mistral-large-2411…"
+                  value={customModelId}
+                  onChange={(e) => setCustomModelId(e.target.value)}
+                  className="text-sm"
+                />
+              )}
           </div>
           <Button 
             onClick={handleGenerate}
