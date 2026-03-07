@@ -21,13 +21,27 @@ import { exportAsZip } from '@/lib/export'
 import { loadTemplateFiles, getTemplateStructureDescription, type TemplateFile } from '@/lib/template-loader'
 
 const MODELS = [
-  { id: 'gpt-4o',                              label: 'GPT-4o',                    provider: 'openai' },
-  { id: 'gpt-4o-mini',                         label: 'GPT-4o mini',               provider: 'openai' },
-  { id: 'o3-mini',                             label: 'o3-mini',                   provider: 'openai' },
-  { id: 'Meta-Llama-3.3-70B-Instruct',         label: 'Llama 3.3 70B',             provider: 'meta' },
-  { id: 'Mistral-large-2407',                  label: 'Mistral Large (2407)',       provider: 'mistral' },
-  { id: 'DeepSeek-R1',                         label: 'DeepSeek R1',               provider: 'deepseek' },
-  { id: 'custom',                              label: 'Autre (ID personnalisé)…',   provider: 'custom' },
+  { id: 'gpt-4o',                              label: 'GPT-4o',                         provider: 'openai' },
+  { id: 'gpt-4o-mini',                         label: 'GPT-4o mini',                    provider: 'openai' },
+  { id: 'o1',                                  label: 'o1',                             provider: 'openai' },
+  { id: 'o1-mini',                             label: 'o1-mini',                        provider: 'openai' },
+  { id: 'o3-mini',                             label: 'o3-mini',                        provider: 'openai' },
+  { id: 'Phi-4',                               label: 'Phi-4',                          provider: 'microsoft' },
+  { id: 'Meta-Llama-3.1-405B-Instruct',        label: 'Llama 3.1 405B Instruct',        provider: 'meta' },
+  { id: 'Meta-Llama-3.1-70B-Instruct',         label: 'Llama 3.1 70B Instruct',         provider: 'meta' },
+  { id: 'Meta-Llama-3.3-70B-Instruct',         label: 'Llama 3.3 70B Instruct',         provider: 'meta' },
+  { id: 'Mistral-large',                       label: 'Mistral Large',                  provider: 'mistral' },
+  { id: 'Mistral-large-2407',                  label: 'Mistral Large (2407)',           provider: 'mistral' },
+  { id: 'Mistral-large-2411',                  label: 'Mistral Large (2411)',           provider: 'mistral' },
+  { id: 'Mistral-Nemo',                        label: 'Mistral Nemo',                   provider: 'mistral' },
+  { id: 'Mistral-small',                       label: 'Mistral Small',                  provider: 'mistral' },
+  { id: 'AI21-Jamba-1.5-Large',                label: 'AI21 Jamba 1.5 Large',           provider: 'ai21' },
+  { id: 'AI21-Jamba-1.5-Mini',                 label: 'AI21 Jamba 1.5 Mini',            provider: 'ai21' },
+  { id: 'Cohere-command-r',                    label: 'Cohere Command R',               provider: 'cohere' },
+  { id: 'Cohere-command-r-08-2024',            label: 'Cohere Command R (08-2024)',     provider: 'cohere' },
+  { id: 'Cohere-command-r-plus',               label: 'Cohere Command R+',              provider: 'cohere' },
+  { id: 'Cohere-command-r-plus-08-2024',       label: 'Cohere Command R+ (08-2024)',    provider: 'cohere' },
+  { id: 'custom',                              label: 'Autre (ID personnalisé)…',       provider: 'custom' },
 ] as const
 
 type ModelId = typeof MODELS[number]['id']
