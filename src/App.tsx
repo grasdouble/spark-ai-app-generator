@@ -260,9 +260,17 @@ CRITICAL RULES:
 - Form submission handlers should use React.FormEvent<HTMLFormElement>
 - Input change handlers should use React.ChangeEvent<HTMLInputElement>
 - Button click handlers should use React.MouseEvent<HTMLButtonElement>
-- ALL JSX tags MUST be properly closed - heading tags (h1-h6) cannot contain block elements like <p> or <div>
-- Close heading tags immediately after their text content, then start new elements on separate lines
-- Example: <h1>Title</h1> followed by <p>Description</p>, NOT <h1>Title<p>Description</p>
+
+JSX NESTING RULES (CRITICAL - SYNTAX ERRORS IF VIOLATED):
+- Heading tags (h1-h6) CANNOT contain block elements (div, p, section, Card, Button, etc.)
+- Paragraph tags (p) CANNOT contain other paragraphs or block elements
+- Inline elements (span, a, label) CANNOT contain block elements (div, p, section, h1-h6, etc.)
+- Each JSX tag must be properly opened AND closed on its own line
+- ALWAYS close heading tags immediately after their text: <h1>Title</h1> then <p>Description</p>
+- NEVER nest: <h1>Title<p>Description</p></h1> ❌
+- CORRECT: <h1>Title</h1><p>Description</p> ✅
+- Components (Card, Button, etc.) cannot be nested inside heading tags
+- Self-closing tags (Input, etc.) must use /> syntax
 
 Return ONLY valid JSON with this structure:
 {
@@ -387,9 +395,17 @@ CRITICAL RULES:
 - Form submission handlers should use React.FormEvent<HTMLFormElement>
 - Input change handlers should use React.ChangeEvent<HTMLInputElement>
 - Button click handlers should use React.MouseEvent<HTMLButtonElement>
-- ALL JSX tags MUST be properly closed - heading tags (h1-h6) cannot contain block elements like <p> or <div>
-- Close heading tags immediately after their text content, then start new elements on separate lines
-- Example: <h1>Title</h1> followed by <p>Description</p>, NOT <h1>Title<p>Description</p>
+
+JSX NESTING RULES (CRITICAL - SYNTAX ERRORS IF VIOLATED):
+- Heading tags (h1-h6) CANNOT contain block elements (div, p, section, Card, Button, etc.)
+- Paragraph tags (p) CANNOT contain other paragraphs or block elements
+- Inline elements (span, a, label) CANNOT contain block elements (div, p, section, h1-h6, etc.)
+- Each JSX tag must be properly opened AND closed on its own line
+- ALWAYS close heading tags immediately after their text: <h1>Title</h1> then <p>Description</p>
+- NEVER nest: <h1>Title<p>Description</p></h1> ❌
+- CORRECT: <h1>Title</h1><p>Description</p> ✅
+- Components (Card, Button, etc.) cannot be nested inside heading tags
+- Self-closing tags (Input, etc.) must use /> syntax
 
 Return ONLY valid JSON with modified files:
 {

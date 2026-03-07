@@ -14,6 +14,7 @@ export function formatAndFixCode(code: string, language: string): FormattingResu
       fixEventHandlerTypes,
       fixGenericSyntax,
       fixMissingImports,
+      fixJSXNesting,
       fixMalformedJSX,
       fixIncorrectArrowFunctions,
       fixTypeAnnotations,
@@ -188,6 +189,107 @@ function fixMissingImports(code: string): FormattingResult {
       fixedCode = fixedCode.slice(0, importEnd) + '\n' + importSection.join('\n') + fixedCode.slice(importEnd)
     } else {
       fixedCode = importSection.join('\n') + fixedCode
+    }
+  }
+
+  return { code: fixedCode, fixed, issues }
+}
+
+function fixJSXNesting(code: string): FormattingResult {
+  const issues: string[] = []
+  let fixed = false
+  let fixedCode = code
+
+  const blockElements = ['div', 'p', 'section', 'article', 'header', 'footer', 'nav', 'main', 'aside', 'form', 'ul', 'ol', 'li', 'table', 'tr', 'td', 'th', 'thead', 'tbody', 'button', 'a', 'span', 'label', 'input', 'textarea', 'select']
+  const headingTags = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']
+  
+  for (const heading of headingTags) {
+    for (const blockElement of blockElements) {
+      const pattern = new RegExp(`<${heading}([^>]*)>([^<]*)<${blockElement}([^>]*)>`, 'gi')
+      
+      if (pattern.test(fixedCode)) {
+        fixedCode = fixedCode.replace(
+          new RegExp(`<${heading}([^>]*)>([^<]*)<${blockElement}([^>]*)>`, 'gi'),
+          (match, headingAttrs, headingContent, blockAttrs) => {
+            const trimmedContent = headingContent.trim()
+            return `<${heading}${headingAttrs}>${trimmedContent}</${heading}>\n        <${blockElement}${blockAttrs}>`
+          }
+        )
+        issues.push(`Fixed <${heading}> containing <${blockElement}>`)
+        fixed = true
+      }
+    }
+  }
+
+  const specificPatterns = [
+    {
+      pattern: /<(h[1-6])([^>]*)>([^<]*)\s*<Card([^>]*)>/gi,
+      replacement: '<$1$2>$3</$1>\n        <Card$4>',
+      issue: 'Fixed heading containing Card component'
+    },
+    {
+      pattern: /<(h[1-6])([^>]*)>([^<]*)\s*<Button([^>]*)>/gi,
+      replacement: '<$1$2>$3</$1>\n        <Button$4>',
+      issue: 'Fixed heading containing Button component'
+    },
+    {
+      pattern: /<p([^>]*)>([^<]*)\s*<(div|p|section|article|header|footer|ul|ol|table)([^>]*)>/gi,
+      replacement: '<p$1>$2</p>\n        <$3$4>',
+      issue: 'Fixed paragraph containing block element'
+    },
+    {
+      pattern: /<span([^>]*)>([^<]*)\s*<(div|p|section|article|header|footer|ul|ol|table|h[1-6])([^>]*)>/gi,
+      replacement: '<span$1>$2</span>\n        <$3$4>',
+      issue: 'Fixed span containing block element'
+    },
+    {
+      pattern: /<a([^>]*)>([^<]*)\s*<(div|p|section|article|header|footer|ul|ol|table|h[1-6])([^>]*)>/gi,
+      replacement: '<a$1>$2</a>\n        <$3$4>',
+      issue: 'Fixed anchor containing block element'
+    },
+    {
+      pattern: /<label([^>]*)>([^<]*)\s*<(div|p|section|article|header|footer|ul|ol|table)([^>]*)>/gi,
+      replacement: '<label$1>$2</label>\n        <$3$4>',
+      issue: 'Fixed label containing block element'
+    },
+  ]
+
+  for (const { pattern, replacement, issue } of specificPatterns) {
+    if (pattern.test(fixedCode)) {
+      fixedCode = fixedCode.replace(pattern, replacement)
+      issues.push(issue)
+      fixed = true
+    }
+  }
+
+  const nestedSameTags = [
+    { tag: 'p', pattern: /<p([^>]*)>([^<]*)<p([^>]*)>/gi },
+    { tag: 'span', pattern: /<span([^>]*)>([^<]*)<span([^>]*)>/gi },
+    { tag: 'button', pattern: /<button([^>]*)>([^<]*)<button([^>]*)>/gi },
+  ]
+
+  for (const { tag, pattern } of nestedSameTags) {
+    if (pattern.test(fixedCode)) {
+      fixedCode = fixedCode.replace(
+        pattern,
+        `<${tag}$1>$2</${tag}>\n        <${tag}$3>`
+      )
+      issues.push(`Fixed nested ${tag} tags`)
+      fixed = true
+    }
+  }
+
+  const componentBlockPattern = /<([A-Z]\w+)([^>]*)>([^<]*)\s*<(div|p|section|Card|Button|Input|[A-Z]\w+)([^>]*)>/g
+  const matches = [...fixedCode.matchAll(componentBlockPattern)]
+  
+  for (const match of matches) {
+    const [fullMatch, outerComp, outerAttrs, content, innerElement, innerAttrs] = match
+    
+    if (content.trim() && !content.includes('{') && !content.includes('<')) {
+      const replacement = `<${outerComp}${outerAttrs}>${content.trim()}</${outerComp}>\n        <${innerElement}${innerAttrs}>`
+      fixedCode = fixedCode.replace(fullMatch, replacement)
+      issues.push(`Fixed unclosed ${outerComp} component`)
+      fixed = true
     }
   }
 
