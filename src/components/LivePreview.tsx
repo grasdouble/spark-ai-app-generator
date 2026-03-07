@@ -604,8 +604,8 @@ export function LivePreview({ files }: LivePreviewProps) {
     processed = processed.replace(/export\s+function\s+(\w+)/g, 'function $1')
     processed = processed.replace(/export\s+const\s+(\w+)/g, 'const $1')
 
-    processed = processed.replace(/<Button(\s+[^>\/]*)?(\/)?>|<\/Button>/g, (match, attrs, selfClose) => {
-      if (match === '</Button>') return '</button>'
+    processed = processed.replace(/<Button(\s+[^>\/]*)?(\/)?>|<\/Button>|<\/button>/gi, (match, attrs, selfClose) => {
+      if (match.toLowerCase() === '</button>' || match === '</Button>') return '</button>'
       const existingClass = attrs?.match(/className="([^"]*)"/)
       const baseClasses = "px-4 py-2 rounded-md bg-indigo-600 text-white hover:bg-indigo-700 font-medium transition-colors"
       const mergedClass = existingClass 

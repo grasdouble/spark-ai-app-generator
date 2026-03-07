@@ -304,6 +304,26 @@ function fixMalformedJSX(code: string): FormattingResult {
   let fixed = false
   let fixedCode = code
 
+  const mismatchedButtonTags = /<Button([^>]*)>([^]*?)<\/button>/gi
+  if (mismatchedButtonTags.test(fixedCode)) {
+    fixedCode = fixedCode.replace(mismatchedButtonTags, '<Button$1>$2</Button>')
+    issues.push('Fixed mismatched Button/button closing tag')
+    fixed = true
+  }
+
+  const mismatchedCardTags = /<Card([^>]*)>([^]*?)<\/div>/gi
+  const cardMatches = [...fixedCode.matchAll(mismatchedCardTags)]
+  for (const match of cardMatches) {
+    const fullMatch = match[0]
+    const afterDiv = fixedCode.indexOf(fullMatch) + fullMatch.length
+    const nextChars = fixedCode.slice(afterDiv, afterDiv + 50)
+    if (!nextChars.includes('</Card>')) {
+      fixedCode = fixedCode.replace(fullMatch, fullMatch.replace('</div>', '</Card>'))
+      issues.push('Fixed mismatched Card/div closing tag')
+      fixed = true
+    }
+  }
+
   const malformedOnClick = /onClick\s*=\s*\(\s*\)\s*=\s*className=/g
   if (malformedOnClick.test(fixedCode)) {
     fixedCode = fixedCode.replace(
