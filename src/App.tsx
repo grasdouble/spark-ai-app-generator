@@ -300,12 +300,18 @@ RULE #4: Every opening tag MUST have a matching closing tag
   ❌ WRONG: <h1>Title\n<p>Text</p>
   ✅ CORRECT: <h1>Title</h1>\n<p>Text</p>
 
+RULE #5: Opening and closing tags MUST match EXACTLY
+  ❌ WRONG: <div>Content</i>
+  ❌ WRONG: <input>Content</div>
+  ✅ CORRECT: <div>Content</div>
+  ✅ CORRECT: <input />
+
 VALIDATION: Before returning code, verify:
 - ALL arrow functions use => not =
 - ALL attributes have proper spacing between them
 - NO <p> or <div> inside <h1>-<h6>
 - ALL <label> tags closed before <input>
-- EVERY opening tag has matching closing tag
+- EVERY opening tag has matching closing tag with SAME tag name
 - ALL self-closing tags end with />
 
 Return ONLY valid JSON with this structure:
@@ -471,12 +477,18 @@ RULE #4: Every opening tag MUST have a matching closing tag
   ❌ WRONG: <h1>Title\n<p>Text</p>
   ✅ CORRECT: <h1>Title</h1>\n<p>Text</p>
 
+RULE #5: Opening and closing tags MUST match EXACTLY
+  ❌ WRONG: <div>Content</i>
+  ❌ WRONG: <input>Content</div>
+  ✅ CORRECT: <div>Content</div>
+  ✅ CORRECT: <input />
+
 VALIDATION: Before returning code, verify:
 - ALL arrow functions use => not =
 - ALL attributes have proper spacing between them
 - NO <p> or <div> inside <h1>-<h6>
 - ALL <label> tags closed before <input>
-- EVERY opening tag has matching closing tag
+- EVERY opening tag has matching closing tag with SAME tag name
 - ALL self-closing tags end with />
 
 Return ONLY valid JSON with modified files:
