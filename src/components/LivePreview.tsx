@@ -557,11 +557,18 @@ export function LivePreview({ files }: LivePreviewProps) {
       return `(${cleanParams}) =>`
     })
     
+    processed = processed.replace(/(\w+)<[^>]+>/g, (match, varName) => {
+      if (['React', 'useState', 'useEffect', 'Array', 'Set', 'Map', 'Promise'].includes(varName)) {
+        return match
+      }
+      return varName
+    })
+    
     processed = processed.replace(/:\s*React\.ReactNode\b/g, '')
     processed = processed.replace(/:\s*React\.\w+\b/g, '')
     processed = processed.replace(/:\s*JSX\.Element\b/g, '')
-    processed = processed.replace(/:\s*(ChangeEvent|FormEvent|MouseEvent)<[^>]+>/g, '')
-    processed = processed.replace(/:\s*(string|number|boolean|any)\b/g, '')
+    processed = processed.replace(/:\s*(ChangeEvent|FormEvent|MouseEvent|KeyboardEvent|FocusEvent|SyntheticEvent)<[^>]+>/g, '')
+    processed = processed.replace(/:\s*(string|number|boolean|any|void|null|undefined)\b/g, '')
     processed = processed.replace(/:\s*\w+\[\]/g, '')
     
     processed = processed.replace(/\bfunction\s+(\w+)\s*\([^)]*\)\s*:\s*[^{]+\{/g, (match) => {
