@@ -261,6 +261,26 @@ CRITICAL RULES:
 - Input change handlers should use React.ChangeEvent<HTMLInputElement>
 - Button click handlers should use React.MouseEvent<HTMLButtonElement>
 
+⚠️ JSX ATTRIBUTE SYNTAX - BREAKING THESE CAUSES SYNTAX ERRORS! ⚠️
+
+RULE #1: Arrow functions in event handlers MUST use => not =
+  ❌ WRONG: <button onClick={() = doSomething()}>
+  ❌ WRONG: <button onClick={() = className="..."> doSomething()}>
+  ✅ CORRECT: <button onClick={() => doSomething()}>
+  ✅ CORRECT: <button onClick={() => doSomething()} className="...">
+
+RULE #2: Each attribute must be separate, with proper spacing
+  ❌ WRONG: <button onClick={handleClick}className="btn">
+  ❌ WRONG: <div className="container"style={{color: 'red'}}>
+  ✅ CORRECT: <button onClick={handleClick} className="btn">
+  ✅ CORRECT: <div className="container" style={{color: 'red'}}>
+
+RULE #3: Self-closing tags must end with />
+  ❌ WRONG: <input type="text">
+  ❌ WRONG: <br>
+  ✅ CORRECT: <input type="text" />
+  ✅ CORRECT: <br />
+
 ⚠️ JSX NESTING RULES - BREAKING THESE CAUSES SYNTAX ERRORS! ⚠️
 
 RULE #1: Heading tags (h1-h6) can ONLY contain text and inline elements (span, strong, em)
@@ -281,9 +301,12 @@ RULE #4: Every opening tag MUST have a matching closing tag
   ✅ CORRECT: <h1>Title</h1>\n<p>Text</p>
 
 VALIDATION: Before returning code, verify:
+- ALL arrow functions use => not =
+- ALL attributes have proper spacing between them
 - NO <p> or <div> inside <h1>-<h6>
 - ALL <label> tags closed before <input>
 - EVERY opening tag has matching closing tag
+- ALL self-closing tags end with />
 
 Return ONLY valid JSON with this structure:
 {
@@ -409,6 +432,26 @@ CRITICAL RULES:
 - Input change handlers should use React.ChangeEvent<HTMLInputElement>
 - Button click handlers should use React.MouseEvent<HTMLButtonElement>
 
+⚠️ JSX ATTRIBUTE SYNTAX - BREAKING THESE CAUSES SYNTAX ERRORS! ⚠️
+
+RULE #1: Arrow functions in event handlers MUST use => not =
+  ❌ WRONG: <button onClick={() = doSomething()}>
+  ❌ WRONG: <button onClick={() = className="..."> doSomething()}>
+  ✅ CORRECT: <button onClick={() => doSomething()}>
+  ✅ CORRECT: <button onClick={() => doSomething()} className="...">
+
+RULE #2: Each attribute must be separate, with proper spacing
+  ❌ WRONG: <button onClick={handleClick}className="btn">
+  ❌ WRONG: <div className="container"style={{color: 'red'}}>
+  ✅ CORRECT: <button onClick={handleClick} className="btn">
+  ✅ CORRECT: <div className="container" style={{color: 'red'}}>
+
+RULE #3: Self-closing tags must end with />
+  ❌ WRONG: <input type="text">
+  ❌ WRONG: <br>
+  ✅ CORRECT: <input type="text" />
+  ✅ CORRECT: <br />
+
 ⚠️ JSX NESTING RULES - BREAKING THESE CAUSES SYNTAX ERRORS! ⚠️
 
 RULE #1: Heading tags (h1-h6) can ONLY contain text and inline elements (span, strong, em)
@@ -429,9 +472,12 @@ RULE #4: Every opening tag MUST have a matching closing tag
   ✅ CORRECT: <h1>Title</h1>\n<p>Text</p>
 
 VALIDATION: Before returning code, verify:
+- ALL arrow functions use => not =
+- ALL attributes have proper spacing between them
 - NO <p> or <div> inside <h1>-<h6>
 - ALL <label> tags closed before <input>
 - EVERY opening tag has matching closing tag
+- ALL self-closing tags end with />
 
 Return ONLY valid JSON with modified files:
 {
