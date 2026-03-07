@@ -284,6 +284,16 @@ export function LivePreview({ files }: LivePreviewProps) {
         ? `<span${cleanedAttrs} className="${mergedClass}" />`
         : `<span${cleanedAttrs} className="${mergedClass}">`
     })
+    
+    processed = processed.replace(/<Separator(\s+[^>\/]*)?\/>/g, (match, attrs) => {
+      const existingClass = attrs?.match(/className="([^"]*)"/)
+      const baseClasses = "border-t border-gray-200 my-4"
+      const mergedClass = existingClass 
+        ? `${baseClasses} ${existingClass[1]}`
+        : baseClasses
+      const cleanedAttrs = attrs?.replace(/className="[^"]*"/, '') || ''
+      return `<div${cleanedAttrs} className="${mergedClass}"></div>`
+    })
 
     return processed
   }
