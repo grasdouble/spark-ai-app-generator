@@ -214,7 +214,6 @@ TEMPLATE OVERVIEW:
 The Spark template is a React + TypeScript + Vite app with:
 - shadcn/ui v4 components (pre-installed in @/components/ui/)
 - Tailwind CSS for styling
-- @phosphor-icons/react for icons
 - @github/spark/hooks for persistence (useKV)
 
 KEY FILES TO GENERATE:
@@ -227,7 +226,6 @@ YOUR TASK:
 
 AVAILABLE LIBRARIES (already installed):
 - react (useState, useEffect, useRef, etc.)
-- @phosphor-icons/react - Import: import { IconName } from '@phosphor-icons/react'
 - shadcn/ui: button, card, input, textarea, select, dialog, tabs, badge, avatar, scroll-area, separator, etc.
 - @github/spark/hooks: useKV(key, defaultValue) for persistent storage
 - tailwindcss: bg-background, text-foreground, bg-primary, bg-accent, etc.
@@ -237,10 +235,11 @@ AVAILABLE LIBRARIES (already installed):
 CRITICAL RULES:
 - ONLY modify src/App.tsx and src/index.css (and add new components if needed)
 - NEVER modify src/main.tsx, src/main.css, vite.config.ts
-- ONLY use @phosphor-icons/react for icons
+- DO NOT use @phosphor-icons/react or any icon libraries (use emoji or Unicode symbols instead)
 - Use useKV for data persistence
 - App.tsx MUST have a default export and NOT mount itself
 - NO external APIs or CDN links
+- DO NOT import any icon libraries - use text/emoji for visual elements
 
 Return ONLY valid JSON with this structure:
 {
@@ -347,7 +346,6 @@ ${currentContext}
 
 AVAILABLE LIBRARIES (already installed):
 - react (useState, useEffect, useRef, etc.)
-- @phosphor-icons/react - Import: import { IconName } from '@phosphor-icons/react'
 - shadcn/ui: button, card, input, textarea, select, dialog, tabs, badge, avatar, etc.
 - @github/spark/hooks: useKV(key, defaultValue) for persistence
 - tailwindcss: bg-background, text-foreground, bg-primary, etc.
@@ -355,10 +353,11 @@ AVAILABLE LIBRARIES (already installed):
 - framer-motion (use sparingly)
 
 CRITICAL RULES:
-- ONLY use @phosphor-icons/react for icons
+- DO NOT use @phosphor-icons/react or any icon libraries (use emoji or Unicode symbols instead)
 - Use useKV for data persistence
 - Return ONLY the files you're modifying
 - Maintain existing functionality while adding the improvement
+- DO NOT import any icon libraries - use text/emoji for visual elements
 
 Return ONLY valid JSON with modified files:
 {
