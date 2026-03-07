@@ -91,12 +91,13 @@ export function LivePreview({ files }: LivePreviewProps) {
     
     <script type="text/babel" data-type="module">
       (async () => {
+        const React = await import('https://esm.sh/react@18.2.0');
+        const ReactDOM = await import('https://esm.sh/react-dom@18.2.0/client');
+        
+        const { useState, useEffect, useRef, useCallback, useMemo } = React;
+        const { createRoot } = ReactDOM;
+        
         try {
-          const React = await import('https://esm.sh/react@18.2.0');
-          const ReactDOM = await import('https://esm.sh/react-dom@18.2.0/client');
-          
-          const { useState, useEffect, useRef, useCallback, useMemo } = React;
-          const { createRoot } = ReactDOM;
           
           // Mock useKV implementation for preview
           const useKV = (key, defaultValue) => {
