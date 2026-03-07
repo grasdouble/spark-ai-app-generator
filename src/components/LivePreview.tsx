@@ -93,6 +93,42 @@ export function LivePreview({ files }: LivePreviewProps) {
           const { useState, useEffect, useRef, useCallback, useMemo } = React;
           const { createRoot } = ReactDOM;
           
+          // Mock useKV implementation for preview
+          const useKV = (key, defaultValue) => {
+            const storageKey = \`preview_kv_\${key}\`;
+            const [value, setValue] = useState(() => {
+              try {
+                const stored = localStorage.getItem(storageKey);
+                return stored ? JSON.parse(stored) : defaultValue;
+              } catch {
+                return defaultValue;
+              }
+            });
+            
+            const setKVValue = useCallback((newValue) => {
+              setValue(current => {
+                const updated = typeof newValue === 'function' ? newValue(current) : newValue;
+                try {
+                  localStorage.setItem(storageKey, JSON.stringify(updated));
+                } catch (error) {
+                  console.warn('Failed to persist to localStorage:', error);
+                }
+                return updated;
+              });
+            }, [storageKey]);
+            
+            const deleteKVValue = useCallback(() => {
+              try {
+                localStorage.removeItem(storageKey);
+              } catch (error) {
+                console.warn('Failed to remove from localStorage:', error);
+              }
+              setValue(defaultValue);
+            }, [storageKey, defaultValue]);
+            
+            return [value, setKVValue, deleteKVValue];
+          };
+          
           ${allComponentCode}
           
           ${appCode}
