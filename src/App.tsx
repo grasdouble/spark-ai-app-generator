@@ -273,6 +273,11 @@ JSX NESTING RULES (CRITICAL - SYNTAX ERRORS IF VIOLATED):
 - Inline elements (span, a, label) CANNOT contain block elements
   * WRONG: <span><div>Content</div></span> ❌
   * CORRECT: <span>Content</span><div>More</div> ✅
+- Label tags MUST be properly closed before any other elements
+  * WRONG: <label>Name<input /></div> ❌
+  * WRONG: <label>Name<input className="..." /></div> ❌
+  * CORRECT: <label>Name</label><input className="..." /> ✅
+  * CORRECT: <div><label>Name</label><input /></div> ✅
 - Components CANNOT be nested inside same component type
   * WRONG: <Card><Card>Nested</Card></Card> ❌
   * WRONG: <Button><Button>Click</Button></Button> ❌
@@ -419,6 +424,11 @@ JSX NESTING RULES (CRITICAL - SYNTAX ERRORS IF VIOLATED):
 - Inline elements (span, a, label) CANNOT contain block elements
   * WRONG: <span><div>Content</div></span> ❌
   * CORRECT: <span>Content</span><div>More</div> ✅
+- Label tags MUST be properly closed before any other elements
+  * WRONG: <label>Name<input /></div> ❌
+  * WRONG: <label>Name<input className="..." /></div> ❌
+  * CORRECT: <label>Name</label><input className="..." /> ✅
+  * CORRECT: <div><label>Name</label><input /></div> ✅
 - Components CANNOT be nested inside same component type
   * WRONG: <Card><Card>Nested</Card></Card> ❌
   * WRONG: <Button><Button>Click</Button></Button> ❌

@@ -344,6 +344,38 @@ function fixMalformedJSX(code: string): FormattingResult {
     fixed = true
   }
 
+  const labelWithInput = /<label([^>]*)>([^<]*)\s*<input([^>]*)\/?>\s*<\/div>/gi
+  if (labelWithInput.test(fixedCode)) {
+    fixedCode = fixedCode.replace(
+      /<label([^>]*)>([^<]*)\s*<input([^>]*)\/?>\s*<\/div>/gi,
+      '<label$1>$2</label>\n                    <input$3 />\n                </div>'
+    )
+    issues.push('Fixed unclosed label tag before closing div')
+    fixed = true
+  }
+
+  const labelBeforeDiv = /<label([^>]*)>([^<]*)\s*<\/div>/gi
+  if (labelBeforeDiv.test(fixedCode)) {
+    fixedCode = fixedCode.replace(
+      /<label([^>]*)>([^<]*)\s*<\/div>/gi,
+      '<label$1>$2</label>\n                </div>'
+    )
+    issues.push('Fixed unclosed label tag before closing div')
+    fixed = true
+  }
+
+  const labelWithInputAndDiv = /<label([^>]*)>([^<]*)\s*<input([^>]*?)\/?>(?!\s*<\/label>)/gi
+  if (labelWithInputAndDiv.test(fixedCode)) {
+    fixedCode = fixedCode.replace(
+      /<label([^>]*)>([^<]*)\s*<input([^>]*?)\/?>/gi,
+      (match, labelAttrs, labelText, inputAttrs) => {
+        return `<label${labelAttrs}>${labelText}</label>\n                    <input${inputAttrs} />`
+      }
+    )
+    issues.push('Fixed label tag containing input without closing tag')
+    fixed = true
+  }
+
   const unclosedTags = /<(\w+)([^>]*)>(?!.*<\/\1>)/g
   const selfClosingTags = ['img', 'input', 'br', 'hr', 'meta', 'link', 'area', 'base', 'col', 'embed', 'param', 'source', 'track', 'wbr']
   
