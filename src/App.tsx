@@ -240,8 +240,12 @@ CRITICAL RULES:
 - App.tsx MUST have a default export and NOT mount itself
 - NO external APIs or CDN links
 - DO NOT import any icon libraries - use text/emoji for visual elements
-- ALWAYS use proper TypeScript syntax: (e: React.ChangeEvent<HTMLInputElement>) NOT (e<HTMLInputElement>)
-- Event handlers must use proper type annotations like React.ChangeEvent, React.FormEvent, etc.
+- ALWAYS use proper TypeScript event handler syntax: (e: React.ChangeEvent<HTMLInputElement>) => {...}
+- NEVER use incorrect generic syntax like (e<HTMLInputElement>)
+- Event handlers must use proper type annotations like React.ChangeEvent, React.FormEvent, React.MouseEvent
+- Form submission handlers should use React.FormEvent<HTMLFormElement>
+- Input change handlers should use React.ChangeEvent<HTMLInputElement>
+- Button click handlers should use React.MouseEvent<HTMLButtonElement>
 
 Return ONLY valid JSON with this structure:
 {
@@ -360,8 +364,12 @@ CRITICAL RULES:
 - Return ONLY the files you're modifying
 - Maintain existing functionality while adding the improvement
 - DO NOT import any icon libraries - use text/emoji for visual elements
-- ALWAYS use proper TypeScript syntax: (e: React.ChangeEvent<HTMLInputElement>) NOT (e<HTMLInputElement>)
-- Event handlers must use proper type annotations like React.ChangeEvent, React.FormEvent, etc.
+- ALWAYS use proper TypeScript event handler syntax: (e: React.ChangeEvent<HTMLInputElement>) => {...}
+- NEVER use incorrect generic syntax like (e<HTMLInputElement>)
+- Event handlers must use proper type annotations like React.ChangeEvent, React.FormEvent, React.MouseEvent
+- Form submission handlers should use React.FormEvent<HTMLFormElement>
+- Input change handlers should use React.ChangeEvent<HTMLInputElement>
+- Button click handlers should use React.MouseEvent<HTMLButtonElement>
 
 Return ONLY valid JSON with modified files:
 {

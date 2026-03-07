@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { ArrowClockwise, Warning, CheckCircle } from '@phosphor-icons/react'
+import { ArrowClockwise, Warning, CheckCircle, Wrench } from '@phosphor-icons/react'
 import type { GeneratedFile } from '@/types'
+import { formatAndFixCode } from '@/lib/code-formatter'
 
 interface LivePreviewProps {
   files: GeneratedFile[]
@@ -13,6 +14,8 @@ export function LivePreview({ files }: LivePreviewProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const [previewStatus, setPreviewStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState<string>('')
+  const [fixedIssues, setFixedIssues] = useState<string[]>([])
+  const [showFixedIssues, setShowFixedIssues] = useState(false)
 
   const refreshPreview = () => {
     setPreviewStatus('loading')
@@ -27,6 +30,8 @@ export function LivePreview({ files }: LivePreviewProps) {
 
   const generatePreview = () => {
     if (!iframeRef.current) return
+
+    setFixedIssues([])
 
     try {
       const appFile = files.find(f => f.path.includes('App.tsx') || f.path.endsWith('App.tsx'))
@@ -541,7 +546,13 @@ export function LivePreview({ files }: LivePreviewProps) {
   }
 
   const processTypescriptForPreview = (code: string): string => {
-    let processed = code
+    const formattingResult = formatAndFixCode(code, 'typescript')
+    
+    if (formattingResult.fixed && formattingResult.issues.length > 0) {
+      setFixedIssues(prev => [...prev, ...formattingResult.issues])
+    }
+    
+    let processed = formattingResult.code
 
     processed = processed.replace(/import\s+.*?from\s+['"].*?['"]\s*;?\n?/g, '')
 
@@ -943,6 +954,17 @@ export function LivePreview({ files }: LivePreviewProps) {
               Error
             </Badge>
           )}
+          {fixedIssues.length > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setShowFixedIssues(!showFixedIssues)}
+              className="gap-1.5 h-7"
+            >
+              <Wrench size={14} weight="fill" className="text-accent" />
+              {fixedIssues.length} {fixedIssues.length === 1 ? 'fix' : 'fixes'}
+            </Button>
+          )}
         </div>
         <Button
           size="sm"
@@ -954,6 +976,25 @@ export function LivePreview({ files }: LivePreviewProps) {
           Refresh
         </Button>
       </div>
+
+      {showFixedIssues && fixedIssues.length > 0 && (
+        <div className="p-4 m-4 bg-accent/10 border border-accent/20 rounded-lg">
+          <div className="flex items-start gap-3">
+            <Wrench size={20} weight="fill" className="text-accent mt-0.5" />
+            <div className="flex-1">
+              <h4 className="font-semibold text-sm text-foreground mb-2">Auto-fixed {fixedIssues.length} {fixedIssues.length === 1 ? 'issue' : 'issues'}</h4>
+              <ul className="text-sm text-muted-foreground space-y-1">
+                {fixedIssues.map((issue, index) => (
+                  <li key={index} className="flex items-start gap-2">
+                    <span className="text-accent mt-0.5">•</span>
+                    <span>{issue}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
+      )}
 
       {previewStatus === 'error' && errorMessage && (
         <div className="p-4 m-4 bg-destructive/10 border border-destructive/20 rounded-lg">

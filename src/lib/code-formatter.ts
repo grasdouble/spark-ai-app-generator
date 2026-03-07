@@ -1,0 +1,272 @@
+export interface FormattingResult {
+  code: string
+  fixed: boolean
+  issues: string[]
+}
+
+export function formatAndFixCode(code: string, language: string): FormattingResult {
+  const issues: string[] = []
+  let fixedCode = code
+  let fixed = false
+
+  if (language === 'typescript' || language === 'tsx' || language === 'javascript' || language === 'jsx') {
+    const fixes = [
+      fixEventHandlerTypes,
+      fixGenericSyntax,
+      fixMissingImports,
+      fixMalformedJSX,
+      fixIncorrectArrowFunctions,
+      fixTypeAnnotations,
+    ]
+
+    for (const fix of fixes) {
+      const result = fix(fixedCode)
+      if (result.fixed) {
+        fixedCode = result.code
+        fixed = true
+        issues.push(...result.issues)
+      }
+    }
+  }
+
+  return { code: fixedCode, fixed, issues }
+}
+
+function fixEventHandlerTypes(code: string): FormattingResult {
+  const issues: string[] = []
+  let fixed = false
+  let fixedCode = code
+
+  const patterns = [
+    {
+      regex: /\(e<HTML(\w+)Element>\)/g,
+      replacement: '(e: React.ChangeEvent<HTML$1Element>)',
+      issue: 'Fixed incorrect event handler generic syntax'
+    },
+    {
+      regex: /\(event<HTML(\w+)Element>\)/g,
+      replacement: '(event: React.ChangeEvent<HTML$1Element>)',
+      issue: 'Fixed incorrect event handler generic syntax'
+    },
+    {
+      regex: /\(e<React\.ChangeEvent<HTML(\w+)Element>>\)/g,
+      replacement: '(e: React.ChangeEvent<HTML$1Element>)',
+      issue: 'Fixed double generic syntax'
+    },
+    {
+      regex: /\(e\s*:\s*ChangeEvent<HTML(\w+)Element>\)/g,
+      replacement: '(e: React.ChangeEvent<HTML$1Element>)',
+      issue: 'Added React namespace to ChangeEvent'
+    },
+    {
+      regex: /\(e\s*:\s*FormEvent<HTML(\w+)Element>\)/g,
+      replacement: '(e: React.FormEvent<HTML$1Element>)',
+      issue: 'Added React namespace to FormEvent'
+    },
+    {
+      regex: /\(e\s*:\s*MouseEvent<HTML(\w+)Element>\)/g,
+      replacement: '(e: React.MouseEvent<HTML$1Element>)',
+      issue: 'Added React namespace to MouseEvent'
+    },
+  ]
+
+  for (const pattern of patterns) {
+    if (pattern.regex.test(fixedCode)) {
+      fixedCode = fixedCode.replace(pattern.regex, pattern.replacement)
+      issues.push(pattern.issue)
+      fixed = true
+    }
+  }
+
+  return { code: fixedCode, fixed, issues }
+}
+
+function fixGenericSyntax(code: string): FormattingResult {
+  const issues: string[] = []
+  let fixed = false
+  let fixedCode = code
+
+  const genericTypeInParens = /\((\w+)<([^)>]+)>\)/g
+  const matches = [...fixedCode.matchAll(genericTypeInParens)]
+  
+  for (const match of matches) {
+    const paramName = match[1]
+    const typeName = match[2]
+    
+    if (!typeName.includes(':') && !typeName.includes('=')) {
+      const replacement = `(${paramName}: ${typeName})`
+      fixedCode = fixedCode.replace(match[0], replacement)
+      issues.push(`Fixed generic syntax: ${match[0]} → ${replacement}`)
+      fixed = true
+    }
+  }
+
+  return { code: fixedCode, fixed, issues }
+}
+
+function fixMissingImports(code: string): FormattingResult {
+  const issues: string[] = []
+  let fixed = false
+  let fixedCode = code
+
+  const imports: string[] = []
+  const importSection: string[] = []
+
+  const existingImports = fixedCode.match(/^import\s+.+$/gm) || []
+  const importEnd = existingImports.length > 0 
+    ? fixedCode.indexOf(existingImports[existingImports.length - 1]) + existingImports[existingImports.length - 1].length
+    : 0
+
+  const hasReactImport = /import.*React.*from\s+['"]react['"]/.test(fixedCode)
+  const hasUseState = /useState/.test(fixedCode)
+  const hasUseEffect = /useEffect/.test(fixedCode)
+  const hasUseRef = /useRef/.test(fixedCode)
+  const hasUseCallback = /useCallback/.test(fixedCode)
+  const hasUseMemo = /useMemo/.test(fixedCode)
+  
+  if (!hasReactImport && (hasUseState || hasUseEffect || hasUseRef || hasUseCallback || hasUseMemo)) {
+    const hooks = []
+    if (hasUseState) hooks.push('useState')
+    if (hasUseEffect) hooks.push('useEffect')
+    if (hasUseRef) hooks.push('useRef')
+    if (hasUseCallback) hooks.push('useCallback')
+    if (hasUseMemo) hooks.push('useMemo')
+    
+    imports.push(`import { ${hooks.join(', ')} } from 'react'`)
+    issues.push(`Added missing React hooks import: ${hooks.join(', ')}`)
+    fixed = true
+  }
+
+  const hasUseKV = /\buseKV\b/.test(fixedCode)
+  const hasUseKVImport = /import.*useKV.*from\s+['"]@github\/spark\/hooks['"]/.test(fixedCode)
+  
+  if (hasUseKV && !hasUseKVImport) {
+    imports.push(`import { useKV } from '@github/spark/hooks'`)
+    issues.push('Added missing useKV import')
+    fixed = true
+  }
+
+  const hasToast = /\btoast\.\w+/.test(fixedCode)
+  const hasToastImport = /import.*toast.*from\s+['"]sonner['"]/.test(fixedCode)
+  
+  if (hasToast && !hasToastImport) {
+    imports.push(`import { toast } from 'sonner'`)
+    issues.push('Added missing toast import')
+    fixed = true
+  }
+
+  const componentRegex = /\b(Button|Card|Input|Textarea|Select|SelectContent|SelectItem|SelectTrigger|SelectValue|Dialog|DialogContent|DialogHeader|DialogTitle|DialogDescription|DialogFooter|Sheet|SheetContent|SheetHeader|SheetTitle|SheetDescription|Popover|PopoverContent|PopoverTrigger|DropdownMenu|DropdownMenuContent|DropdownMenuItem|DropdownMenuTrigger|Tabs|TabsList|TabsTrigger|TabsContent|Badge|Avatar|AvatarImage|AvatarFallback|ScrollArea|Separator)\b/g
+  const componentMatches = [...new Set([...fixedCode.matchAll(componentRegex)].map(m => m[1]))]
+  
+  const componentImports: { [key: string]: string[] } = {}
+  
+  for (const comp of componentMatches) {
+    const kebabCase = comp.replace(/([A-Z])/g, '-$1').toLowerCase().slice(1)
+    const importPath = `@/components/ui/${kebabCase}`
+    
+    const hasImport = new RegExp(`import.*${comp}.*from\\s+['"]${importPath.replace(/[/]/g, '\\/')}['"]`).test(fixedCode)
+    
+    if (!hasImport) {
+      if (!componentImports[importPath]) {
+        componentImports[importPath] = []
+      }
+      componentImports[importPath].push(comp)
+    }
+  }
+
+  for (const [path, comps] of Object.entries(componentImports)) {
+    imports.push(`import { ${comps.join(', ')} } from '${path}'`)
+    issues.push(`Added missing component imports: ${comps.join(', ')}`)
+    fixed = true
+  }
+
+  if (imports.length > 0) {
+    importSection.push(...imports)
+    importSection.push('')
+    
+    if (importEnd > 0) {
+      fixedCode = fixedCode.slice(0, importEnd) + '\n' + importSection.join('\n') + fixedCode.slice(importEnd)
+    } else {
+      fixedCode = importSection.join('\n') + fixedCode
+    }
+  }
+
+  return { code: fixedCode, fixed, issues }
+}
+
+function fixMalformedJSX(code: string): FormattingResult {
+  const issues: string[] = []
+  let fixed = false
+  let fixedCode = code
+
+  const malformedOnClick = /onClick\s*=\s*\(\s*\)\s*=\s*className=/g
+  if (malformedOnClick.test(fixedCode)) {
+    fixedCode = fixedCode.replace(
+      /onClick\s*=\s*\(\s*\)\s*=\s*className="([^"]+)"\s*>\s*([^<]+)\(([^)]+)\)}/g,
+      'onClick={() => $3()} className="$1">$2'
+    )
+    issues.push('Fixed malformed onClick with className')
+    fixed = true
+  }
+
+  const unclosedTags = /<(\w+)([^>]*)>(?!.*<\/\1>)/g
+  const selfClosingTags = ['img', 'input', 'br', 'hr', 'meta', 'link', 'area', 'base', 'col', 'embed', 'param', 'source', 'track', 'wbr']
+  
+  let match
+  while ((match = unclosedTags.exec(fixedCode)) !== null) {
+    const tagName = match[1]
+    if (selfClosingTags.includes(tagName.toLowerCase()) && !match[0].endsWith('/>')) {
+      const newTag = match[0].slice(0, -1) + ' />'
+      fixedCode = fixedCode.replace(match[0], newTag)
+      issues.push(`Fixed self-closing tag: ${tagName}`)
+      fixed = true
+    }
+  }
+
+  return { code: fixedCode, fixed, issues }
+}
+
+function fixIncorrectArrowFunctions(code: string): FormattingResult {
+  const issues: string[] = []
+  let fixed = false
+  let fixedCode = code
+
+  const arrowFunctionPattern = /(\w+)\s*=>\s*className=/g
+  if (arrowFunctionPattern.test(fixedCode)) {
+    fixedCode = fixedCode.replace(
+      /(\w+)\s*=>\s*className="([^"]+)"\s*>\s*{([^}]+)}/g,
+      '$1 => { $3 }'
+    )
+    issues.push('Fixed arrow function with misplaced className')
+    fixed = true
+  }
+
+  return { code: fixedCode, fixed, issues }
+}
+
+function fixTypeAnnotations(code: string): FormattingResult {
+  const issues: string[] = []
+  let fixed = false
+  let fixedCode = code
+
+  const bareTypeAnnotations = /\b(number|string|boolean|any)\s+(\w+)\s*=/g
+  const matches = [...fixedCode.matchAll(bareTypeAnnotations)]
+  
+  for (const match of matches) {
+    const type = match[1]
+    const varName = match[2]
+    
+    if (!/:\s*\w+\s*=/.test(match[0])) {
+      const precedingContext = fixedCode.slice(Math.max(0, match.index! - 10), match.index!)
+      
+      if (!/const|let|var/.test(precedingContext)) {
+        const replacement = match[0].replace(`${type} ${varName}`, `${varName}: ${type}`)
+        fixedCode = fixedCode.replace(match[0], replacement)
+        issues.push(`Fixed type annotation for ${varName}`)
+        fixed = true
+      }
+    }
+  }
+
+  return { code: fixedCode, fixed, issues }
+}
