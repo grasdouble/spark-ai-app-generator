@@ -226,7 +226,7 @@ YOUR TASK:
 
 AVAILABLE LIBRARIES (already installed):
 - react (useState, useEffect, useRef, etc.)
-- shadcn/ui: button, card, input, textarea, select, dialog, tabs, badge, avatar, scroll-area, separator, etc.
+- shadcn/ui: button, card, input, textarea, select, dialog, tabs, badge, avatar, scroll-area, separator, sheet, popover, dropdown-menu, etc.
 - @github/spark/hooks: useKV(key, defaultValue) for persistent storage
 - tailwindcss: bg-background, text-foreground, bg-primary, bg-accent, etc.
 - sonner: toast.success('Message')
@@ -346,7 +346,7 @@ ${currentContext}
 
 AVAILABLE LIBRARIES (already installed):
 - react (useState, useEffect, useRef, etc.)
-- shadcn/ui: button, card, input, textarea, select, dialog, tabs, badge, avatar, etc.
+- shadcn/ui: button, card, input, textarea, select, dialog, tabs, badge, avatar, sheet, popover, dropdown-menu, etc.
 - @github/spark/hooks: useKV(key, defaultValue) for persistence
 - tailwindcss: bg-background, text-foreground, bg-primary, etc.
 - sonner: toast.success('Message')

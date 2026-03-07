@@ -128,11 +128,15 @@ Animations should feel snappy and intelligent, reinforcing the sense of AI worki
   - `ScrollArea` - For file tree and code viewer to handle long content
   - `Avatar` - To display user's GitHub profile picture once authenticated
   - `Dialog` - For authentication prompts and error messages
+  - `Sheet` - For slide-out panels like settings or detailed file information
+  - `Popover` - For contextual tooltips and quick actions on hover
+  - `DropdownMenu` - For user menu, file actions, and other contextual options
   - `Badge` - To show generation status, file types, and timestamps
   - `Textarea` - For prompt input with auto-expanding height
   - `Skeleton` - For loading states during generation
   - `Separator` - To divide sections cleanly
   - `Progress` - To show generation progress percentage
+  - `Select` - For choosing AI model and other configuration options
 
 - **Customizations**: 
   - Custom code editor component with syntax highlighting using a dark theme

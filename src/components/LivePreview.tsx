@@ -296,6 +296,201 @@ export function LivePreview({ files }: LivePreviewProps) {
               onClick: () => setSelectedValue && setSelectedValue(value)
             }, children);
           };
+
+          const SheetWrapper = ({ children, open, onOpenChange }) => {
+            const [isOpen, setIsOpen] = useState(open ?? false);
+            
+            useEffect(() => {
+              if (open !== undefined) setIsOpen(open);
+            }, [open]);
+            
+            const handleOpenChange = (newOpen) => {
+              setIsOpen(newOpen);
+              if (onOpenChange) onOpenChange(newOpen);
+            };
+            
+            return React.createElement(React.Fragment, null, 
+              React.Children.map(children, child => {
+                if (!child) return null;
+                return React.cloneElement(child, { isOpen, setIsOpen: handleOpenChange });
+              })
+            );
+          };
+
+          const SheetTriggerWrapper = ({ children, isOpen, setIsOpen, asChild }) => {
+            const handleClick = () => setIsOpen && setIsOpen(true);
+            
+            if (asChild && React.isValidElement(children)) {
+              return React.cloneElement(children, { onClick: handleClick });
+            }
+            
+            return React.createElement('button', 
+              { onClick: handleClick, type: 'button' },
+              children
+            );
+          };
+
+          const SheetContentWrapper = ({ children, isOpen, setIsOpen, className, side = 'right' }) => {
+            if (!isOpen) return null;
+            
+            const sideClasses = {
+              right: 'right-0 top-0 h-full w-full sm:max-w-md',
+              left: 'left-0 top-0 h-full w-full sm:max-w-md',
+              top: 'top-0 left-0 w-full h-auto max-h-[50vh]',
+              bottom: 'bottom-0 left-0 w-full h-auto max-h-[50vh]',
+            };
+            
+            return React.createElement('div', {
+              className: 'fixed inset-0 z-50',
+              onClick: () => setIsOpen && setIsOpen(false)
+            },
+              React.createElement('div', {
+                className: 'fixed inset-0 bg-black/50'
+              }),
+              React.createElement('div', {
+                className: \`fixed \${sideClasses[side]} bg-white shadow-lg p-6 z-10 overflow-y-auto \${className || ''}\`,
+                onClick: (e) => e.stopPropagation()
+              },
+                React.createElement('button', {
+                  onClick: () => setIsOpen && setIsOpen(false),
+                  className: 'absolute top-4 right-4 text-gray-400 hover:text-gray-600'
+                }, '✕'),
+                children
+              )
+            );
+          };
+
+          const PopoverWrapper = ({ children, open, onOpenChange }) => {
+            const [isOpen, setIsOpen] = useState(open ?? false);
+            
+            useEffect(() => {
+              if (open !== undefined) setIsOpen(open);
+            }, [open]);
+            
+            const handleOpenChange = (newOpen) => {
+              setIsOpen(newOpen);
+              if (onOpenChange) onOpenChange(newOpen);
+            };
+            
+            return React.createElement('div', { className: 'relative inline-block' },
+              React.Children.map(children, child => {
+                if (!child) return null;
+                return React.cloneElement(child, { isOpen, setIsOpen: handleOpenChange });
+              })
+            );
+          };
+
+          const PopoverTriggerWrapper = ({ children, isOpen, setIsOpen, asChild }) => {
+            const handleClick = () => setIsOpen && setIsOpen(!isOpen);
+            
+            if (asChild && React.isValidElement(children)) {
+              return React.cloneElement(children, { onClick: handleClick });
+            }
+            
+            return React.createElement('button', 
+              { onClick: handleClick, type: 'button' },
+              children
+            );
+          };
+
+          const PopoverContentWrapper = ({ children, isOpen, setIsOpen, className, align = 'center', side = 'bottom' }) => {
+            if (!isOpen) return null;
+            
+            const alignClasses = {
+              start: 'left-0',
+              center: 'left-1/2 -translate-x-1/2',
+              end: 'right-0',
+            };
+            
+            const sideClasses = {
+              top: 'bottom-full mb-2',
+              bottom: 'top-full mt-2',
+              left: 'right-full mr-2',
+              right: 'left-full ml-2',
+            };
+            
+            return React.createElement('div', {
+              className: \`absolute z-50 \${sideClasses[side]} \${alignClasses[align]} bg-white rounded-lg shadow-lg border border-gray-200 p-4 min-w-[200px] \${className || ''}\`,
+              onClick: (e) => e.stopPropagation()
+            }, children);
+          };
+
+          const DropdownMenuWrapper = ({ children, open, onOpenChange }) => {
+            const [isOpen, setIsOpen] = useState(open ?? false);
+            
+            useEffect(() => {
+              if (open !== undefined) setIsOpen(open);
+            }, [open]);
+            
+            const handleOpenChange = (newOpen) => {
+              setIsOpen(newOpen);
+              if (onOpenChange) onOpenChange(newOpen);
+            };
+            
+            return React.createElement('div', { className: 'relative inline-block' },
+              React.Children.map(children, child => {
+                if (!child) return null;
+                return React.cloneElement(child, { isOpen, setIsOpen: handleOpenChange });
+              })
+            );
+          };
+
+          const DropdownMenuTriggerWrapper = ({ children, isOpen, setIsOpen, asChild }) => {
+            const handleClick = () => setIsOpen && setIsOpen(!isOpen);
+            
+            if (asChild && React.isValidElement(children)) {
+              return React.cloneElement(children, { onClick: handleClick });
+            }
+            
+            return React.createElement('button', 
+              { onClick: handleClick, type: 'button' },
+              children
+            );
+          };
+
+          const DropdownMenuContentWrapper = ({ children, isOpen, setIsOpen, className, align = 'start' }) => {
+            if (!isOpen) return null;
+            
+            const alignClasses = {
+              start: 'left-0',
+              center: 'left-1/2 -translate-x-1/2',
+              end: 'right-0',
+            };
+            
+            return React.createElement('div', {
+              className: \`absolute top-full mt-2 z-50 \${alignClasses[align]} bg-white rounded-lg shadow-lg border border-gray-200 py-1 min-w-[180px] \${className || ''}\`,
+              onClick: (e) => e.stopPropagation()
+            },
+              React.Children.map(children, child => {
+                if (!child) return null;
+                return React.cloneElement(child, { setIsOpen });
+              })
+            );
+          };
+
+          const DropdownMenuItemWrapper = ({ children, onClick, setIsOpen, className }) => {
+            const handleClick = (e) => {
+              if (onClick) onClick(e);
+              if (setIsOpen) setIsOpen(false);
+            };
+            
+            return React.createElement('div', {
+              className: \`px-3 py-2 text-sm cursor-pointer hover:bg-indigo-50 transition-colors \${className || ''}\`,
+              onClick: handleClick
+            }, children);
+          };
+
+          const DropdownMenuSeparatorWrapper = ({ className }) => {
+            return React.createElement('div', {
+              className: \`h-px bg-gray-200 my-1 \${className || ''}\`
+            });
+          };
+
+          const DropdownMenuLabelWrapper = ({ children, className }) => {
+            return React.createElement('div', {
+              className: \`px-3 py-2 text-xs font-semibold text-gray-500 uppercase \${className || ''}\`
+            }, children);
+          };
           
           ${allComponentCode}
           
@@ -577,6 +772,113 @@ export function LivePreview({ files }: LivePreviewProps) {
       return `<SelectItemWrapper${attrs || ''}>`
     })
     processed = processed.replace(/<\/SelectItem>/g, '</SelectItemWrapper>')
+
+    processed = processed.replace(/<Sheet(\s+[^>\/]*)?>/g, (match, attrs) => {
+      return `<SheetWrapper${attrs || ''}>`
+    })
+    processed = processed.replace(/<\/Sheet>/g, '</SheetWrapper>')
+    
+    processed = processed.replace(/<SheetTrigger(\s+[^>\/]*)?>/g, (match, attrs) => {
+      const asChild = attrs?.includes('asChild')
+      if (asChild) {
+        const cleanedAttrs = attrs?.replace(/asChild\s*/g, '') || ''
+        return `<SheetTriggerWrapper${cleanedAttrs}>`
+      }
+      return `<SheetTriggerWrapper${attrs || ''}>`
+    })
+    processed = processed.replace(/<\/SheetTrigger>/g, '</SheetTriggerWrapper>')
+    
+    processed = processed.replace(/<SheetContent(\s+[^>\/]*)?>/g, (match, attrs) => {
+      return `<SheetContentWrapper${attrs || ''}>`
+    })
+    processed = processed.replace(/<\/SheetContent>/g, '</SheetContentWrapper>')
+    
+    processed = processed.replace(/<SheetHeader(\s+[^>\/]*)?>/g, (match, attrs) => {
+      const existingClass = attrs?.match(/className="([^"]*)"/)
+      const baseClasses = "mb-4"
+      const mergedClass = existingClass 
+        ? `${baseClasses} ${existingClass[1]}`
+        : baseClasses
+      const cleanedAttrs = attrs?.replace(/className="[^"]*"/, '') || ''
+      return `<div${cleanedAttrs} className="${mergedClass}">`
+    })
+    processed = processed.replace(/<\/SheetHeader>/g, '</div>')
+    
+    processed = processed.replace(/<SheetTitle(\s+[^>\/]*)?>/g, (match, attrs) => {
+      const existingClass = attrs?.match(/className="([^"]*)"/)
+      const baseClasses = "text-lg font-semibold"
+      const mergedClass = existingClass 
+        ? `${baseClasses} ${existingClass[1]}`
+        : baseClasses
+      const cleanedAttrs = attrs?.replace(/className="[^"]*"/, '') || ''
+      return `<h2${cleanedAttrs} className="${mergedClass}">`
+    })
+    processed = processed.replace(/<\/SheetTitle>/g, '</h2>')
+    
+    processed = processed.replace(/<SheetDescription(\s+[^>\/]*)?>/g, (match, attrs) => {
+      const existingClass = attrs?.match(/className="([^"]*)"/)
+      const baseClasses = "text-sm text-gray-600"
+      const mergedClass = existingClass 
+        ? `${baseClasses} ${existingClass[1]}`
+        : baseClasses
+      const cleanedAttrs = attrs?.replace(/className="[^"]*"/, '') || ''
+      return `<p${cleanedAttrs} className="${mergedClass}">`
+    })
+    processed = processed.replace(/<\/SheetDescription>/g, '</p>')
+
+    processed = processed.replace(/<Popover(\s+[^>\/]*)?>/g, (match, attrs) => {
+      return `<PopoverWrapper${attrs || ''}>`
+    })
+    processed = processed.replace(/<\/Popover>/g, '</PopoverWrapper>')
+    
+    processed = processed.replace(/<PopoverTrigger(\s+[^>\/]*)?>/g, (match, attrs) => {
+      const asChild = attrs?.includes('asChild')
+      if (asChild) {
+        const cleanedAttrs = attrs?.replace(/asChild\s*/g, '') || ''
+        return `<PopoverTriggerWrapper${cleanedAttrs}>`
+      }
+      return `<PopoverTriggerWrapper${attrs || ''}>`
+    })
+    processed = processed.replace(/<\/PopoverTrigger>/g, '</PopoverTriggerWrapper>')
+    
+    processed = processed.replace(/<PopoverContent(\s+[^>\/]*)?>/g, (match, attrs) => {
+      return `<PopoverContentWrapper${attrs || ''}>`
+    })
+    processed = processed.replace(/<\/PopoverContent>/g, '</PopoverContentWrapper>')
+
+    processed = processed.replace(/<DropdownMenu(\s+[^>\/]*)?>/g, (match, attrs) => {
+      return `<DropdownMenuWrapper${attrs || ''}>`
+    })
+    processed = processed.replace(/<\/DropdownMenu>/g, '</DropdownMenuWrapper>')
+    
+    processed = processed.replace(/<DropdownMenuTrigger(\s+[^>\/]*)?>/g, (match, attrs) => {
+      const asChild = attrs?.includes('asChild')
+      if (asChild) {
+        const cleanedAttrs = attrs?.replace(/asChild\s*/g, '') || ''
+        return `<DropdownMenuTriggerWrapper${cleanedAttrs}>`
+      }
+      return `<DropdownMenuTriggerWrapper${attrs || ''}>`
+    })
+    processed = processed.replace(/<\/DropdownMenuTrigger>/g, '</DropdownMenuTriggerWrapper>')
+    
+    processed = processed.replace(/<DropdownMenuContent(\s+[^>\/]*)?>/g, (match, attrs) => {
+      return `<DropdownMenuContentWrapper${attrs || ''}>`
+    })
+    processed = processed.replace(/<\/DropdownMenuContent>/g, '</DropdownMenuContentWrapper>')
+    
+    processed = processed.replace(/<DropdownMenuItem(\s+[^>\/]*)?>/g, (match, attrs) => {
+      return `<DropdownMenuItemWrapper${attrs || ''}>`
+    })
+    processed = processed.replace(/<\/DropdownMenuItem>/g, '</DropdownMenuItemWrapper>')
+    
+    processed = processed.replace(/<DropdownMenuSeparator(\s+[^>\/]*)?\/>/g, (match, attrs) => {
+      return `<DropdownMenuSeparatorWrapper${attrs || ''} />`
+    })
+    
+    processed = processed.replace(/<DropdownMenuLabel(\s+[^>\/]*)?>/g, (match, attrs) => {
+      return `<DropdownMenuLabelWrapper${attrs || ''}>`
+    })
+    processed = processed.replace(/<\/DropdownMenuLabel>/g, '</DropdownMenuLabelWrapper>')
 
     return processed
   }
