@@ -364,10 +364,16 @@ Add additional files only if needed for custom components.`
       const generatedFiles = parsed.files as TemplateFile[]
       
       toast.info('Reviewing generated code for errors...')
-      const reviewResult = await reviewGeneratedFiles(generatedFiles, callLLM)
+      const reviewResult = await reviewGeneratedFiles(generatedFiles, callLLM, 3)
       
       if (reviewResult.totalIssues > 0) {
-        toast.success(`Fixed ${reviewResult.totalIssues} syntax issue(s) in ${reviewResult.fixedFiles.length} file(s)`)
+        if (reviewResult.passes > 1) {
+          toast.success(`Fixed ${reviewResult.totalIssues} syntax issue(s) across ${reviewResult.passes} review pass(es) in ${reviewResult.fixedFiles.length} file(s)`)
+        } else {
+          toast.success(`Fixed ${reviewResult.totalIssues} syntax issue(s) in ${reviewResult.fixedFiles.length} file(s)`)
+        }
+      } else {
+        toast.success('Code review complete - no issues found!')
       }
       
       const reviewedFiles = reviewResult.files
@@ -536,10 +542,14 @@ Return ONLY valid JSON with modified files:
       const parsed = JSON.parse(result)
 
       toast.info('Reviewing improved code for errors...')
-      const reviewResult = await reviewGeneratedFiles(parsed.files as TemplateFile[], callLLM)
+      const reviewResult = await reviewGeneratedFiles(parsed.files as TemplateFile[], callLLM, 3)
       
       if (reviewResult.totalIssues > 0) {
-        toast.success(`Fixed ${reviewResult.totalIssues} syntax issue(s) in ${reviewResult.fixedFiles.length} file(s)`)
+        if (reviewResult.passes > 1) {
+          toast.success(`Fixed ${reviewResult.totalIssues} syntax issue(s) across ${reviewResult.passes} review pass(es) in ${reviewResult.fixedFiles.length} file(s)`)
+        } else {
+          toast.success(`Fixed ${reviewResult.totalIssues} syntax issue(s) in ${reviewResult.fixedFiles.length} file(s)`)
+        }
       }
       
       const reviewedFiles = reviewResult.files
