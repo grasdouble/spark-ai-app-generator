@@ -149,22 +149,23 @@ export function LivePreview({ files }: LivePreviewProps) {
     processed = processed.replace(/interface\s+\w+\s*\{[^}]*\}/gs, '')
     processed = processed.replace(/type\s+\w+\s*=\s*[^;\n]+;?/g, '')
 
-    // Strip TypeScript generic type params from variable declarations
-    // e.g. `const Button<ButtonHTMLAttributes<HTMLButtonElement>>` → `const Button`
     processed = processed.replace(/\b(const|let|var)\s+(\w+)\s*<(?:[^<>]|<[^<>]*>)*>/g, '$1 $2')
     
-    processed = processed.replace(/:\s*React\.ReactNode/g, '')
-    processed = processed.replace(/:\s*React\.\w+/g, '')
-    processed = processed.replace(/:\s*JSX\.Element/g, '')
-    processed = processed.replace(/:\s*\w+\[\]/g, '')
-    processed = processed.replace(/:\s*\(\)\s*=>\s*\w+/g, '')
-    processed = processed.replace(/:\s*\(([^)]*)\)\s*=>\s*\w+/g, '')
-    processed = processed.replace(/:\s*string/g, '')
-    processed = processed.replace(/:\s*number/g, '')
-    processed = processed.replace(/:\s*boolean/g, '')
-    processed = processed.replace(/:\s*any/g, '')
-    processed = processed.replace(/:\s*void/g, '')
-    processed = processed.replace(/:\s*\w+(\s*\|\s*\w+)*/g, '')
+    processed = processed.replace(/:\s*React\.ReactNode\b/g, '')
+    processed = processed.replace(/:\s*React\.\w+\b/g, '')
+    processed = processed.replace(/:\s*JSX\.Element\b/g, '')
+    
+    processed = processed.replace(/\b(\w+)\s*:\s*\(\)\s*=>\s*\w+/g, '$1')
+    processed = processed.replace(/\b(\w+)\s*:\s*\(([^)]*)\)\s*=>\s*\w+/g, '$1')
+    
+    processed = processed.replace(/\b(\w+)\s*:\s*string\b/g, '$1')
+    processed = processed.replace(/\b(\w+)\s*:\s*number\b/g, '$1')
+    processed = processed.replace(/\b(\w+)\s*:\s*boolean\b/g, '$1')
+    processed = processed.replace(/\b(\w+)\s*:\s*any\b/g, '$1')
+    processed = processed.replace(/\b(\w+)\s*:\s*void\b/g, '$1')
+    processed = processed.replace(/\b(\w+)\s*:\s*\w+\[\]\b/g, '$1')
+    processed = processed.replace(/\b(\w+)\s*:\s*\w+(\s*\|\s*\w+)+\b/g, '$1')
+    processed = processed.replace(/\b(\w+)\s*:\s*\w+\b(?!\()/g, '$1')
     
     processed = processed.replace(/<(\w+)(\s+[^>]*)?\s*:\s*\w+/g, '<$1$2')
 
