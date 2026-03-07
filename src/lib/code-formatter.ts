@@ -15,9 +15,12 @@ export function formatAndFixCode(code: string, language: string): FormattingResu
       fixGenericSyntax,
       fixMissingImports,
       fixJSXNesting,
+      fixNestedComponents,
       fixMalformedJSX,
       fixIncorrectArrowFunctions,
       fixTypeAnnotations,
+      fixComponentNesting,
+      fixMultipleNestedElements,
     ]
 
     for (const fix of fixes) {
@@ -397,6 +400,174 @@ function fixTypeAnnotations(code: string): FormattingResult {
         issues.push(`Fixed type annotation for ${varName}`)
         fixed = true
       }
+    }
+  }
+
+  return { code: fixedCode, fixed, issues }
+}
+
+function fixNestedComponents(code: string): FormattingResult {
+  const issues: string[] = []
+  let fixed = false
+  let fixedCode = code
+
+  const shadowComponents = ['Card', 'Button', 'Input', 'Select', 'Dialog', 'Sheet', 'Popover', 'DropdownMenu', 'Tabs', 'Badge', 'Avatar']
+  
+  for (const comp of shadowComponents) {
+    const nestedPattern = new RegExp(`<${comp}([^>]*)>([^<]*)<${comp}([^>]*)>`, 'g')
+    
+    if (nestedPattern.test(fixedCode)) {
+      fixedCode = fixedCode.replace(
+        nestedPattern,
+        `<${comp}$1>$2</${comp}>\n        <${comp}$3>`
+      )
+      issues.push(`Fixed nested ${comp} components`)
+      fixed = true
+    }
+  }
+
+  const componentInHeading = /<(h[1-6])([^>]*)>([^<]*)<([A-Z]\w+)([^>]*)>/g
+  const matches = [...fixedCode.matchAll(componentInHeading)]
+  
+  for (const match of matches) {
+    const [fullMatch, heading, headingAttrs, content, component, compAttrs] = match
+    
+    if (content.trim()) {
+      const replacement = `<${heading}${headingAttrs}>${content.trim()}</${heading}>\n        <${component}${compAttrs}>`
+      fixedCode = fixedCode.replace(fullMatch, replacement)
+      issues.push(`Fixed ${component} nested in <${heading}>`)
+      fixed = true
+    }
+  }
+
+  const componentInParagraph = /<p([^>]*)>([^<]*)<([A-Z]\w+)([^>]*)>/g
+  const pMatches = [...fixedCode.matchAll(componentInParagraph)]
+  
+  for (const match of pMatches) {
+    const [fullMatch, pAttrs, content, component, compAttrs] = match
+    
+    if (content.trim() && shadowComponents.includes(component)) {
+      const replacement = `<p${pAttrs}>${content.trim()}</p>\n        <${component}${compAttrs}>`
+      fixedCode = fixedCode.replace(fullMatch, replacement)
+      issues.push(`Fixed ${component} nested in <p>`)
+      fixed = true
+    }
+  }
+
+  return { code: fixedCode, fixed, issues }
+}
+
+function fixComponentNesting(code: string): FormattingResult {
+  const issues: string[] = []
+  let fixed = false
+  let fixedCode = code
+
+  const inlineElements = ['span', 'a', 'label', 'strong', 'em', 'i', 'b', 'u', 'code']
+  const blockComponents = ['Card', 'CardHeader', 'CardContent', 'CardFooter', 'Button', 'Input', 'Textarea', 'Select', 'Dialog', 'Sheet']
+  
+  for (const inline of inlineElements) {
+    for (const blockComp of blockComponents) {
+      const pattern = new RegExp(`<${inline}([^>]*)>([^<]*)<${blockComp}([^>]*)>`, 'g')
+      
+      if (pattern.test(fixedCode)) {
+        fixedCode = fixedCode.replace(
+          pattern,
+          `<${inline}$1>$2</${inline}>\n        <${blockComp}$3>`
+        )
+        issues.push(`Fixed ${blockComp} nested inside <${inline}>`)
+        fixed = true
+      }
+    }
+  }
+
+  const buttonInButton = /<Button([^>]*)>([^<]*)<Button([^>]*)>/g
+  if (buttonInButton.test(fixedCode)) {
+    fixedCode = fixedCode.replace(
+      buttonInButton,
+      '<Button$1>$2</Button>\n        <Button$3>'
+    )
+    issues.push('Fixed Button nested inside Button')
+    fixed = true
+  }
+
+  const cardInCard = /<Card([^>]*)>([^<]*)<Card([^>]*)>/g
+  if (cardInCard.test(fixedCode)) {
+    fixedCode = fixedCode.replace(
+      cardInCard,
+      '<Card$1>$2</Card>\n        <Card$3>'
+    )
+    issues.push('Fixed Card nested inside Card')
+    fixed = true
+  }
+
+  return { code: fixedCode, fixed, issues }
+}
+
+function fixMultipleNestedElements(code: string): FormattingResult {
+  const issues: string[] = []
+  let fixed = false
+  let fixedCode = code
+
+  const headingWithMultiple = /<(h[1-6])([^>]*)>([^<]*)<(\w+)([^>]*)>([^<]*)<(\w+)([^>]*)>/g
+  const matches = [...fixedCode.matchAll(headingWithMultiple)]
+  
+  for (const match of matches) {
+    const [fullMatch, heading, headingAttrs, headingContent, elem1, elem1Attrs, , elem2, elem2Attrs] = match
+    
+    if (headingContent.trim()) {
+      const replacement = `<${heading}${headingAttrs}>${headingContent.trim()}</${heading}>\n        <${elem1}${elem1Attrs}>`
+      fixedCode = fixedCode.replace(
+        new RegExp(`<${heading}${headingAttrs.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}>([^<]*)<${elem1}`, 'g'),
+        `<${heading}${headingAttrs}>$1</${heading}>\n        <${elem1}`
+      )
+      issues.push(`Fixed multiple elements nested in <${heading}>`)
+      fixed = true
+    }
+  }
+
+  const deeplyNestedComponents = /<([A-Z]\w+)([^>]*)>\s*<([A-Z]\w+)([^>]*)>\s*<([A-Z]\w+)([^>]*)>/g
+  const deepMatches = [...fixedCode.matchAll(deeplyNestedComponents)]
+  
+  for (const match of deepMatches) {
+    const [, comp1, attrs1, comp2, attrs2, comp3] = match
+    
+    const validNesting = [
+      ['Card', 'CardHeader'],
+      ['Card', 'CardContent'],
+      ['Card', 'CardFooter'],
+      ['Dialog', 'DialogContent'],
+      ['Sheet', 'SheetContent'],
+      ['Popover', 'PopoverContent'],
+      ['Select', 'SelectContent'],
+      ['DropdownMenu', 'DropdownMenuContent'],
+      ['Tabs', 'TabsList'],
+      ['Tabs', 'TabsContent'],
+    ]
+    
+    const isValidNesting = validNesting.some(([parent, child]) => 
+      comp1 === parent && comp2 === child
+    )
+    
+    if (!isValidNesting && comp1 === comp2) {
+      issues.push(`Warning: Potentially invalid nesting of ${comp1} > ${comp2} > ${comp3}`)
+    }
+  }
+
+  const unclosedTagsWithChildren = /<([A-Z]\w+)([^>]*)>([^<]+)<([A-Z]\w+)([^>]*)>/g
+  const unclosedMatches = [...fixedCode.matchAll(unclosedTagsWithChildren)]
+  
+  for (const match of unclosedMatches) {
+    const [fullMatch, parent, parentAttrs, content, child, childAttrs] = match
+    
+    const hasClosingTag = new RegExp(`</${parent}>`, 'g').test(
+      fixedCode.slice(fixedCode.indexOf(fullMatch))
+    )
+    
+    if (!hasClosingTag && content.trim() && !/\{.*\}/.test(content)) {
+      const replacement = `<${parent}${parentAttrs}>${content.trim()}</${parent}>\n        <${child}${childAttrs}>`
+      fixedCode = fixedCode.replace(fullMatch, replacement)
+      issues.push(`Fixed unclosed <${parent}> before <${child}>`)
+      fixed = true
     }
   }
 

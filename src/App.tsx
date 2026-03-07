@@ -262,15 +262,26 @@ CRITICAL RULES:
 - Button click handlers should use React.MouseEvent<HTMLButtonElement>
 
 JSX NESTING RULES (CRITICAL - SYNTAX ERRORS IF VIOLATED):
-- Heading tags (h1-h6) CANNOT contain block elements (div, p, section, Card, Button, etc.)
-- Paragraph tags (p) CANNOT contain other paragraphs or block elements
-- Inline elements (span, a, label) CANNOT contain block elements (div, p, section, h1-h6, etc.)
-- Each JSX tag must be properly opened AND closed on its own line
-- ALWAYS close heading tags immediately after their text: <h1>Title</h1> then <p>Description</p>
-- NEVER nest: <h1>Title<p>Description</p></h1> ❌
-- CORRECT: <h1>Title</h1><p>Description</p> ✅
-- Components (Card, Button, etc.) cannot be nested inside heading tags
-- Self-closing tags (Input, etc.) must use /> syntax
+- Heading tags (h1-h6) CANNOT contain ANY block elements or components
+  * WRONG: <h1>Title<p>Description</p></h1> ❌
+  * WRONG: <h1>Title<Card>Content</Card></h1> ❌
+  * WRONG: <h1>Title<Button>Click</Button></h1> ❌
+  * CORRECT: <h1>Title</h1><p>Description</p> ✅
+- Paragraph tags (p) CANNOT contain block elements or shadcn components
+  * WRONG: <p>Text<Card>Content</Card></p> ❌
+  * CORRECT: <p>Text</p><Card>Content</Card> ✅
+- Inline elements (span, a, label) CANNOT contain block elements
+  * WRONG: <span><div>Content</div></span> ❌
+  * CORRECT: <span>Content</span><div>More</div> ✅
+- Components CANNOT be nested inside same component type
+  * WRONG: <Card><Card>Nested</Card></Card> ❌
+  * WRONG: <Button><Button>Click</Button></Button> ❌
+  * CORRECT: <Card>Content</Card><Card>More</Card> ✅
+- ALWAYS close tags immediately after their content before starting new elements
+  * Pattern: <Tag>Content</Tag>\n<NextTag>...
+- Self-closing tags must use /> syntax
+- Multiple elements in heading: <h1>Text<span>More</span><div>Block</div></h1> ❌
+  * MUST BE: <h1>Text <span>More</span></h1><div>Block</div> ✅
 
 Return ONLY valid JSON with this structure:
 {
@@ -397,15 +408,26 @@ CRITICAL RULES:
 - Button click handlers should use React.MouseEvent<HTMLButtonElement>
 
 JSX NESTING RULES (CRITICAL - SYNTAX ERRORS IF VIOLATED):
-- Heading tags (h1-h6) CANNOT contain block elements (div, p, section, Card, Button, etc.)
-- Paragraph tags (p) CANNOT contain other paragraphs or block elements
-- Inline elements (span, a, label) CANNOT contain block elements (div, p, section, h1-h6, etc.)
-- Each JSX tag must be properly opened AND closed on its own line
-- ALWAYS close heading tags immediately after their text: <h1>Title</h1> then <p>Description</p>
-- NEVER nest: <h1>Title<p>Description</p></h1> ❌
-- CORRECT: <h1>Title</h1><p>Description</p> ✅
-- Components (Card, Button, etc.) cannot be nested inside heading tags
-- Self-closing tags (Input, etc.) must use /> syntax
+- Heading tags (h1-h6) CANNOT contain ANY block elements or components
+  * WRONG: <h1>Title<p>Description</p></h1> ❌
+  * WRONG: <h1>Title<Card>Content</Card></h1> ❌
+  * WRONG: <h1>Title<Button>Click</Button></h1> ❌
+  * CORRECT: <h1>Title</h1><p>Description</p> ✅
+- Paragraph tags (p) CANNOT contain block elements or shadcn components
+  * WRONG: <p>Text<Card>Content</Card></p> ❌
+  * CORRECT: <p>Text</p><Card>Content</Card> ✅
+- Inline elements (span, a, label) CANNOT contain block elements
+  * WRONG: <span><div>Content</div></span> ❌
+  * CORRECT: <span>Content</span><div>More</div> ✅
+- Components CANNOT be nested inside same component type
+  * WRONG: <Card><Card>Nested</Card></Card> ❌
+  * WRONG: <Button><Button>Click</Button></Button> ❌
+  * CORRECT: <Card>Content</Card><Card>More</Card> ✅
+- ALWAYS close tags immediately after their content before starting new elements
+  * Pattern: <Tag>Content</Tag>\n<NextTag>...
+- Self-closing tags must use /> syntax
+- Multiple elements in heading: <h1>Text<span>More</span><div>Block</div></h1> ❌
+  * MUST BE: <h1>Text <span>More</span></h1><div>Block</div> ✅
 
 Return ONLY valid JSON with modified files:
 {
