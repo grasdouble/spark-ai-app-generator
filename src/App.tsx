@@ -171,42 +171,80 @@ Example format:
     setSuggestions([])
 
     try {
-      const generationPromptText = `You are an expert at creating Spark applications. Generate a complete, production-ready web application based on this prompt: "${prompt}"
+      const generationPromptText = `You are an expert at creating Spark applications using the github/spark-template structure (https://github.com/github/spark-template).
 
-Use the spark-template structure as your base. Generate realistic, working code with:
-- Proper React components using TypeScript
-- shadcn/ui components where appropriate
-- Tailwind for styling with a cohesive theme
-- Proper state management (useState for temporary, useKV for persistent data)
-- Beautiful, modern UI design
+Generate a complete, production-ready web application based on this prompt: "${prompt}"
 
-AVAILABLE LIBRARIES ONLY — do NOT import anything else:
+SPARK TEMPLATE STRUCTURE:
+The spark-template is a React + TypeScript + Vite application with:
+- Main component: src/App.tsx (default export, NOT mounted - runtime handles it)
+- Styling: src/index.css (Tailwind + custom theme variables)
+- Additional components: src/components/* (organize in subdirectories)
+- Pre-installed shadcn/ui components: src/components/ui/* (DO NOT modify these)
+- Hooks: src/hooks/* (custom React hooks)
+- Utilities: src/lib/* (helper functions)
+
+REQUIRED FILES TO GENERATE:
+1. src/App.tsx - Main component with default export
+2. src/index.css - Theme variables and Tailwind imports (MUST include @import 'tailwindcss'; and @import "tw-animate-css";)
+3. Additional component files in src/components/* as needed
+
+AVAILABLE LIBRARIES ONLY (already installed in spark-template):
 - react (useState, useEffect, useRef, useMemo, useCallback)
-- @phosphor-icons/react (e.g. import { IconName } from '@phosphor-icons/react') — use ONLY Phosphor icons, never lucide-react, heroicons, or any other icon library
-- shadcn/ui via @/components/ui/* (button, card, input, textarea, select, dialog, tabs, badge, avatar, scroll-area, separator, checkbox, label, slider, switch, tooltip, popover, dropdown-menu, alert, progress, skeleton)
-- @github/spark/hooks (useKV)
-- tailwindcss classes (no custom CSS files)
-- sonner (toast)
+- @phosphor-icons/react - Icons ONLY from this library. Import like: import { Heart, Star, User } from '@phosphor-icons/react'
+- shadcn/ui components via @/components/ui/* - Available: button, card, input, textarea, select, dialog, tabs, badge, avatar, scroll-area, separator, checkbox, label, slider, switch, tooltip, popover, dropdown-menu, alert, progress, skeleton, accordion, alert-dialog, aspect-ratio, calendar, carousel, chart, collapsible, command, context-menu, drawer, form, hover-card, input-otp, menubar, navigation-menu, pagination, radio-group, resizable, sheet, sidebar, sonner, table, toggle, toggle-group
+- @github/spark/hooks - useKV hook for persistent storage
+- tailwindcss - Use utility classes, theme colors (bg-background, text-foreground, bg-primary, etc.)
+- sonner - Toast notifications: import { toast } from 'sonner'; toast.success('Message')
+- framer-motion - Animations (use sparingly)
 
-STRICT RULES:
-- Every import must be from the above list. Never reference a component or icon that is not explicitly imported.
-- No import from lucide-react, @heroicons, react-icons, or any other icon library.
-- No external HTTP fetches or API calls in the generated app.
-- All icons must be from @phosphor-icons/react.
-- For React components, NEVER write "const ComponentName = " followed by a TypeScript generic in angle brackets (e.g. const Foo<Bar> is invalid). Use function ComponentName(props: Props) or const ComponentName = (props: Props) => instead.
+CRITICAL RULES:
+1. App.tsx MUST have a default export: export default function App() { ... }
+2. App.tsx should NOT mount itself (no ReactDOM.render) - the runtime handles mounting
+3. ONLY use @phosphor-icons/react for icons - NEVER lucide-react, @heroicons, react-icons, or any other icon library
+4. Every import must be from the available libraries above
+5. Use Tailwind theme colors (bg-primary, text-foreground, etc.) defined in index.css
+6. For persistent data, use useKV from @github/spark/hooks: const [data, setData] = useKV('key', defaultValue)
+7. For temporary state, use regular useState
+8. DO NOT use external HTTP APIs, fetch calls to third-party services, or CDN links
+9. DO NOT create separate component files unless the app truly needs them (prefer keeping components in App.tsx for simple apps)
+10. TypeScript: NEVER write "const Component = <T>(props) =>" - use function Component(props: Props) instead
+
+STYLING REQUIREMENTS:
+- Include proper theme variables in index.css using oklch colors
+- Use the @theme block to map CSS variables to Tailwind
+- Example theme structure in index.css:
+  :root {
+    --background: oklch(0.98 0.01 250);
+    --foreground: oklch(0.15 0.01 250);
+    --primary: oklch(0.45 0.20 250);
+    --primary-foreground: oklch(0.98 0 0);
+    /* ... other theme colors */
+    --radius: 0.5rem;
+  }
+  @theme {
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    /* ... map all theme colors */
+  }
 
 Return ONLY valid JSON (no markdown, no code blocks) with this exact structure:
 {
   "files": [
     {
       "path": "src/App.tsx",
-      "content": "the complete file content here",
+      "content": "complete file content with all imports and default export",
       "language": "typescript"
+    },
+    {
+      "path": "src/index.css",
+      "content": "complete CSS with @import 'tailwindcss'; @import 'tw-animate-css'; and theme variables",
+      "language": "css"
     }
   ]
 }
 
-Focus on creating 3-5 essential files for this application. Make it functional and polished.`
+Generate a functional, polished application following these exact specifications.`
 
       const result = await callLLM(generationPromptText, true)
       
@@ -260,27 +298,44 @@ Focus on creating 3-5 essential files for this application. Make it functional a
     setPrompt(newPrompt)
 
     try {
-      const generationPromptText = `You are improving an existing Spark application.
+      const generationPromptText = `You are improving an existing Spark application (github/spark-template).
 
 Original prompt: "${currentGeneration.prompt}"
-
 Improvement requested: ${suggestion.title} - ${suggestion.description}
 
 Current files:
 ${currentGeneration.files.map(f => `${f.path}:\n${f.content.substring(0, 500)}...`).join('\n\n')}
 
-AVAILABLE LIBRARIES ONLY — do NOT import anything else:
+SPARK TEMPLATE REQUIREMENTS:
+- App.tsx MUST have a default export and should NOT mount itself
+- Use ONLY libraries already in spark-template (see list below)
+- Maintain existing theme structure in index.css with @import 'tailwindcss' and @import 'tw-animate-css'
+
+AVAILABLE LIBRARIES (already installed):
 - react (useState, useEffect, useRef, useMemo, useCallback)
-- @phosphor-icons/react for icons — ONLY Phosphor icons, never lucide-react or any other icon library
-- shadcn/ui via @/components/ui/*
-- @github/spark/hooks (useKV)
-- tailwindcss classes
-- sonner (toast)
+- @phosphor-icons/react - ONLY icon library allowed. Import: import { IconName } from '@phosphor-icons/react'
+- shadcn/ui via @/components/ui/* - Available components: button, card, input, textarea, select, dialog, tabs, badge, avatar, scroll-area, separator, checkbox, label, slider, switch, tooltip, popover, dropdown-menu, alert, progress, skeleton, and more
+- @github/spark/hooks - useKV for persistence: const [value, setValue] = useKV('key', defaultValue)
+- tailwindcss - Use theme colors: bg-background, text-foreground, bg-primary, etc.
+- sonner - Toast: import { toast } from 'sonner'; toast.success('Message')
+- framer-motion - Animations (use sparingly)
 
-Every import must be from the above list. Never reference a component or icon that is not explicitly imported.
-- For React components, NEVER write "const ComponentName = " followed by a TypeScript generic in angle brackets (e.g. const Foo<Bar> is invalid). Use function ComponentName(props: Props) or const ComponentName = (props: Props) => instead.
+CRITICAL RULES:
+- NEVER import from lucide-react, @heroicons, react-icons, or any other icon library not listed
+- Every import must be from the available libraries above
+- NO external API calls or CDN links
+- TypeScript: Use function Component() or const Component = () => instead of const Component = <T>()
 
-Generate an updated version with this improvement applied. Return a JSON object with a "files" property containing the updated file array.`
+Apply the requested improvement while maintaining all existing functionality. Return ONLY valid JSON (no markdown) with this structure:
+{
+  "files": [
+    {
+      "path": "src/App.tsx",
+      "content": "complete updated file content",
+      "language": "typescript"
+    }
+  ]
+}`
 
       const result = await callLLM(generationPromptText, true)
       const parsed = JSON.parse(result)
