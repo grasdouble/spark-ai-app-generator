@@ -128,6 +128,174 @@ export function LivePreview({ files }: LivePreviewProps) {
             
             return [value, setKVValue, deleteKVValue];
           };
+
+          const DialogWrapper = ({ children, open, onOpenChange }) => {
+            const [isOpen, setIsOpen] = useState(open ?? false);
+            
+            useEffect(() => {
+              if (open !== undefined) setIsOpen(open);
+            }, [open]);
+            
+            const handleOpenChange = (newOpen) => {
+              setIsOpen(newOpen);
+              if (onOpenChange) onOpenChange(newOpen);
+            };
+            
+            return React.createElement(React.Fragment, null, 
+              React.Children.map(children, child => {
+                if (!child) return null;
+                return React.cloneElement(child, { isOpen, setIsOpen: handleOpenChange });
+              })
+            );
+          };
+
+          const DialogTriggerWrapper = ({ children, isOpen, setIsOpen, asChild }) => {
+            const handleClick = () => setIsOpen && setIsOpen(true);
+            
+            if (asChild && React.isValidElement(children)) {
+              return React.cloneElement(children, { onClick: handleClick });
+            }
+            
+            return React.createElement('button', 
+              { onClick: handleClick, type: 'button' },
+              children
+            );
+          };
+
+          const DialogContentWrapper = ({ children, isOpen, setIsOpen, className }) => {
+            if (!isOpen) return null;
+            
+            return React.createElement('div', {
+              className: 'fixed inset-0 z-50 flex items-center justify-center',
+              onClick: () => setIsOpen && setIsOpen(false)
+            },
+              React.createElement('div', {
+                className: 'fixed inset-0 bg-black/50'
+              }),
+              React.createElement('div', {
+                className: \`relative bg-white rounded-lg shadow-lg p-6 max-w-lg w-full mx-4 z-10 \${className || ''}\`,
+                onClick: (e) => e.stopPropagation()
+              },
+                React.createElement('button', {
+                  onClick: () => setIsOpen && setIsOpen(false),
+                  className: 'absolute top-4 right-4 text-gray-400 hover:text-gray-600'
+                }, '✕'),
+                children
+              )
+            );
+          };
+
+          const TabsWrapper = ({ children, defaultValue, value, onValueChange }) => {
+            const [activeTab, setActiveTab] = useState(value ?? defaultValue ?? '');
+            
+            useEffect(() => {
+              if (value !== undefined) setActiveTab(value);
+            }, [value]);
+            
+            const handleValueChange = (newValue) => {
+              setActiveTab(newValue);
+              if (onValueChange) onValueChange(newValue);
+            };
+            
+            return React.createElement('div', { className: 'tabs-wrapper' },
+              React.Children.map(children, child => {
+                if (!child) return null;
+                return React.cloneElement(child, { activeTab, setActiveTab: handleValueChange });
+              })
+            );
+          };
+
+          const TabsListWrapper = ({ children, activeTab, setActiveTab, className }) => {
+            return React.createElement('div', { className, role: 'tablist' },
+              React.Children.map(children, child => {
+                if (!child) return null;
+                return React.cloneElement(child, { activeTab, setActiveTab });
+              })
+            );
+          };
+
+          const TabsTriggerWrapper = ({ children, value, activeTab, setActiveTab }) => {
+            const isActive = activeTab === value;
+            const baseClasses = 'px-4 py-2 font-medium transition-colors cursor-pointer';
+            const activeClasses = isActive 
+              ? 'border-b-2 border-indigo-600 text-indigo-600' 
+              : 'text-gray-600 hover:text-gray-900';
+            
+            return React.createElement('button', {
+              className: \`\${baseClasses} \${activeClasses}\`,
+              onClick: () => setActiveTab && setActiveTab(value),
+              role: 'tab',
+              type: 'button'
+            }, children);
+          };
+
+          const TabsContentWrapper = ({ children, value, activeTab }) => {
+            if (activeTab !== value) return null;
+            return React.createElement('div', { role: 'tabpanel' }, children);
+          };
+
+          const SelectWrapper = ({ children, value, onValueChange, defaultValue }) => {
+            const [selectedValue, setSelectedValue] = useState(value ?? defaultValue ?? '');
+            const [isOpen, setIsOpen] = useState(false);
+            
+            useEffect(() => {
+              if (value !== undefined) setSelectedValue(value);
+            }, [value]);
+            
+            const handleValueChange = (newValue) => {
+              setSelectedValue(newValue);
+              setIsOpen(false);
+              if (onValueChange) onValueChange(newValue);
+            };
+            
+            return React.createElement('div', { className: 'relative select-wrapper' },
+              React.Children.map(children, child => {
+                if (!child) return null;
+                return React.cloneElement(child, { 
+                  selectedValue, 
+                  setSelectedValue: handleValueChange,
+                  isOpen,
+                  setIsOpen
+                });
+              })
+            );
+          };
+
+          const SelectTriggerWrapper = ({ children, selectedValue, isOpen, setIsOpen, className }) => {
+            return React.createElement('button', {
+              className,
+              onClick: () => setIsOpen && setIsOpen(!isOpen),
+              type: 'button'
+            },
+              React.Children.map(children, child => {
+                if (!child) return null;
+                return React.cloneElement(child, { selectedValue });
+              }),
+              React.createElement('span', { className: 'ml-2' }, isOpen ? '▲' : '▼')
+            );
+          };
+
+          const SelectValueWrapper = ({ placeholder, selectedValue }) => {
+            return React.createElement('span', null, selectedValue || placeholder || 'Select...');
+          };
+
+          const SelectContentWrapper = ({ children, isOpen, setSelectedValue, className }) => {
+            if (!isOpen) return null;
+            
+            return React.createElement('div', { className },
+              React.Children.map(children, child => {
+                if (!child) return null;
+                return React.cloneElement(child, { setSelectedValue });
+              })
+            );
+          };
+
+          const SelectItemWrapper = ({ children, value, setSelectedValue }) => {
+            return React.createElement('div', {
+              className: 'px-3 py-2 cursor-pointer hover:bg-indigo-50 text-sm',
+              onClick: () => setSelectedValue && setSelectedValue(value)
+            }, children);
+          };
           
           ${allComponentCode}
           
@@ -294,6 +462,121 @@ export function LivePreview({ files }: LivePreviewProps) {
       const cleanedAttrs = attrs?.replace(/className="[^"]*"/, '') || ''
       return `<div${cleanedAttrs} className="${mergedClass}"></div>`
     })
+
+    processed = processed.replace(/<Dialog(\s+[^>\/]*)?>/g, (match, attrs) => {
+      return `<DialogWrapper${attrs || ''}>`
+    })
+    processed = processed.replace(/<\/Dialog>/g, '</DialogWrapper>')
+    
+    processed = processed.replace(/<DialogTrigger(\s+[^>\/]*)?>/g, (match, attrs) => {
+      const asChild = attrs?.includes('asChild')
+      if (asChild) {
+        const cleanedAttrs = attrs?.replace(/asChild\s*/g, '') || ''
+        return `<DialogTriggerWrapper${cleanedAttrs}>`
+      }
+      return `<DialogTriggerWrapper${attrs || ''}>`
+    })
+    processed = processed.replace(/<\/DialogTrigger>/g, '</DialogTriggerWrapper>')
+    
+    processed = processed.replace(/<DialogContent(\s+[^>\/]*)?>/g, (match, attrs) => {
+      return `<DialogContentWrapper${attrs || ''}>`
+    })
+    processed = processed.replace(/<\/DialogContent>/g, '</DialogContentWrapper>')
+    
+    processed = processed.replace(/<DialogHeader(\s+[^>\/]*)?>/g, (match, attrs) => {
+      const existingClass = attrs?.match(/className="([^"]*)"/)
+      const baseClasses = "mb-4"
+      const mergedClass = existingClass 
+        ? `${baseClasses} ${existingClass[1]}`
+        : baseClasses
+      const cleanedAttrs = attrs?.replace(/className="[^"]*"/, '') || ''
+      return `<div${cleanedAttrs} className="${mergedClass}">`
+    })
+    processed = processed.replace(/<\/DialogHeader>/g, '</div>')
+    
+    processed = processed.replace(/<DialogTitle(\s+[^>\/]*)?>/g, (match, attrs) => {
+      const existingClass = attrs?.match(/className="([^"]*)"/)
+      const baseClasses = "text-lg font-semibold"
+      const mergedClass = existingClass 
+        ? `${baseClasses} ${existingClass[1]}`
+        : baseClasses
+      const cleanedAttrs = attrs?.replace(/className="[^"]*"/, '') || ''
+      return `<h2${cleanedAttrs} className="${mergedClass}">`
+    })
+    processed = processed.replace(/<\/DialogTitle>/g, '</h2>')
+    
+    processed = processed.replace(/<DialogDescription(\s+[^>\/]*)?>/g, (match, attrs) => {
+      const existingClass = attrs?.match(/className="([^"]*)"/)
+      const baseClasses = "text-sm text-gray-600"
+      const mergedClass = existingClass 
+        ? `${baseClasses} ${existingClass[1]}`
+        : baseClasses
+      const cleanedAttrs = attrs?.replace(/className="[^"]*"/, '') || ''
+      return `<p${cleanedAttrs} className="${mergedClass}">`
+    })
+    processed = processed.replace(/<\/DialogDescription>/g, '</p>')
+
+    processed = processed.replace(/<Tabs(\s+[^>\/]*)?>/g, (match, attrs) => {
+      return `<TabsWrapper${attrs || ''}>`
+    })
+    processed = processed.replace(/<\/Tabs>/g, '</TabsWrapper>')
+    
+    processed = processed.replace(/<TabsList(\s+[^>\/]*)?>/g, (match, attrs) => {
+      const existingClass = attrs?.match(/className="([^"]*)"/)
+      const baseClasses = "flex gap-2 border-b border-gray-200 mb-4"
+      const mergedClass = existingClass 
+        ? `${baseClasses} ${existingClass[1]}`
+        : baseClasses
+      const cleanedAttrs = attrs?.replace(/className="[^"]*"/, '') || ''
+      return `<TabsListWrapper${cleanedAttrs} className="${mergedClass}">`
+    })
+    processed = processed.replace(/<\/TabsList>/g, '</TabsListWrapper>')
+    
+    processed = processed.replace(/<TabsTrigger(\s+[^>\/]*)?>/g, (match, attrs) => {
+      return `<TabsTriggerWrapper${attrs || ''}>`
+    })
+    processed = processed.replace(/<\/TabsTrigger>/g, '</TabsTriggerWrapper>')
+    
+    processed = processed.replace(/<TabsContent(\s+[^>\/]*)?>/g, (match, attrs) => {
+      return `<TabsContentWrapper${attrs || ''}>`
+    })
+    processed = processed.replace(/<\/TabsContent>/g, '</TabsContentWrapper>')
+
+    processed = processed.replace(/<Select(\s+[^>\/]*)?>/g, (match, attrs) => {
+      return `<SelectWrapper${attrs || ''}>`
+    })
+    processed = processed.replace(/<\/Select>/g, '</SelectWrapper>')
+    
+    processed = processed.replace(/<SelectTrigger(\s+[^>\/]*)?>/g, (match, attrs) => {
+      const existingClass = attrs?.match(/className="([^"]*)"/)
+      const baseClasses = "px-3 py-2 border border-gray-200 rounded-md w-full bg-white flex items-center justify-between focus:outline-none focus:ring-2 focus:ring-indigo-500"
+      const mergedClass = existingClass 
+        ? `${baseClasses} ${existingClass[1]}`
+        : baseClasses
+      const cleanedAttrs = attrs?.replace(/className="[^"]*"/, '') || ''
+      return `<SelectTriggerWrapper${cleanedAttrs} className="${mergedClass}">`
+    })
+    processed = processed.replace(/<\/SelectTrigger>/g, '</SelectTriggerWrapper>')
+    
+    processed = processed.replace(/<SelectValue(\s+[^>\/]*)?\/>/g, (match, attrs) => {
+      return `<SelectValueWrapper${attrs || ''} />`
+    })
+    
+    processed = processed.replace(/<SelectContent(\s+[^>\/]*)?>/g, (match, attrs) => {
+      const existingClass = attrs?.match(/className="([^"]*)"/)
+      const baseClasses = "absolute mt-1 max-h-60 w-full overflow-auto rounded-md bg-white py-1 shadow-lg border border-gray-200 z-50"
+      const mergedClass = existingClass 
+        ? `${baseClasses} ${existingClass[1]}`
+        : baseClasses
+      const cleanedAttrs = attrs?.replace(/className="[^"]*"/, '') || ''
+      return `<SelectContentWrapper${cleanedAttrs} className="${mergedClass}">`
+    })
+    processed = processed.replace(/<\/SelectContent>/g, '</SelectContentWrapper>')
+    
+    processed = processed.replace(/<SelectItem(\s+[^>\/]*)?>/g, (match, attrs) => {
+      return `<SelectItemWrapper${attrs || ''}>`
+    })
+    processed = processed.replace(/<\/SelectItem>/g, '</SelectItemWrapper>')
 
     return processed
   }
