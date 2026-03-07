@@ -254,12 +254,22 @@ CRITICAL RULES:
 - App.tsx MUST have a default export and NOT mount itself
 - NO external APIs or CDN links
 - DO NOT import any icon libraries - use text/emoji for visual elements
-- ALWAYS use proper TypeScript event handler syntax: (e: React.ChangeEvent<HTMLInputElement>) => {...}
-- NEVER use incorrect generic syntax like (e<HTMLInputElement>)
-- Event handlers must use proper type annotations like React.ChangeEvent, React.FormEvent, React.MouseEvent
-- Form submission handlers should use React.FormEvent<HTMLFormElement>
-- Input change handlers should use React.ChangeEvent<HTMLInputElement>
-- Button click handlers should use React.MouseEvent<HTMLButtonElement>
+
+⚠️ CRITICAL: TYPESCRIPT EVENT HANDLER SYNTAX ⚠️
+
+Event parameters MUST use COLON (:) syntax, NOT angle brackets (<>):
+  ❌ WRONG: const handleClick = (e<HTMLButtonElement>) => {...}
+  ❌ WRONG: const handleChange = (e<HTMLInputElement>) => {...}
+  ❌ WRONG: const handleSubmit = (e<HTMLFormElement>) => {...}
+  ❌ WRONG: (e<HTMLInputElement | HTMLTextAreaElement>) => {...}
+  
+  ✅ CORRECT: const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {...}
+  ✅ CORRECT: const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {...}
+  ✅ CORRECT: const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {...}
+  ✅ CORRECT: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {...}
+
+THE PATTERN (e<Type>) IS INVALID AND CAUSES SYNTAX ERRORS!
+ALWAYS USE (e: React.EventType<HTMLElement>) WITH A COLON!
 
 ⚠️ JSX ATTRIBUTE SYNTAX - BREAKING THESE CAUSES SYNTAX ERRORS! ⚠️
 
@@ -431,12 +441,22 @@ CRITICAL RULES:
 - Return ONLY the files you're modifying
 - Maintain existing functionality while adding the improvement
 - DO NOT import any icon libraries - use text/emoji for visual elements
-- ALWAYS use proper TypeScript event handler syntax: (e: React.ChangeEvent<HTMLInputElement>) => {...}
-- NEVER use incorrect generic syntax like (e<HTMLInputElement>)
-- Event handlers must use proper type annotations like React.ChangeEvent, React.FormEvent, React.MouseEvent
-- Form submission handlers should use React.FormEvent<HTMLFormElement>
-- Input change handlers should use React.ChangeEvent<HTMLInputElement>
-- Button click handlers should use React.MouseEvent<HTMLButtonElement>
+
+⚠️ CRITICAL: TYPESCRIPT EVENT HANDLER SYNTAX ⚠️
+
+Event parameters MUST use COLON (:) syntax, NOT angle brackets (<>):
+  ❌ WRONG: const handleClick = (e<HTMLButtonElement>) => {...}
+  ❌ WRONG: const handleChange = (e<HTMLInputElement>) => {...}
+  ❌ WRONG: const handleSubmit = (e<HTMLFormElement>) => {...}
+  ❌ WRONG: (e<HTMLInputElement | HTMLTextAreaElement>) => {...}
+  
+  ✅ CORRECT: const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {...}
+  ✅ CORRECT: const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {...}
+  ✅ CORRECT: const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {...}
+  ✅ CORRECT: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {...}
+
+THE PATTERN (e<Type>) IS INVALID AND CAUSES SYNTAX ERRORS!
+ALWAYS USE (e: React.EventType<HTMLElement>) WITH A COLON!
 
 ⚠️ JSX ATTRIBUTE SYNTAX - BREAKING THESE CAUSES SYNTAX ERRORS! ⚠️
 
