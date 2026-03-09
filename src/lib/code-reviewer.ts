@@ -1,4 +1,5 @@
 import { buildReviewPrompt } from '@/lib/prompt-builders'
+import { extractJSON } from '@/lib/response-parser'
 
 export interface CodeReviewIssue {
   file: string
@@ -117,7 +118,7 @@ export async function reviewCodeWithLLM(
     const reviewPrompt = buildReviewPrompt({ code, filePath })
 
     const result = await callLLM(reviewPrompt, false)
-    const parsed = JSON.parse(result) as CodeReviewResult
+    const parsed = JSON.parse(extractJSON(result)) as CodeReviewResult
 
     return {
       hasErrors: parsed.hasErrors || false,

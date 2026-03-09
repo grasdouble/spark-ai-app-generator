@@ -1,6 +1,6 @@
 # Story 2.4: Replace all inline prompts in App.tsx with builder calls
 
-Status: review
+Status: done
 
 ## Story
 

@@ -1,6 +1,6 @@
 # Story 2.2: Implement buildSystemPrompt()
 
-Status: review
+Status: done
 
 ## Story
 

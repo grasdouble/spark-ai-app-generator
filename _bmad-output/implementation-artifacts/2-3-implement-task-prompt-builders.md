@@ -1,6 +1,6 @@
 # Story 2.3: Implement task prompt builders
 
-Status: review
+Status: done
 
 ## Story
 

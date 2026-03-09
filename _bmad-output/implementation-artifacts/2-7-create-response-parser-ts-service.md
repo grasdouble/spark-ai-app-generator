@@ -1,6 +1,6 @@
 # Story 2.7: Create response-parser.ts service
 
-Status: review
+Status: done
 
 ## Story
 

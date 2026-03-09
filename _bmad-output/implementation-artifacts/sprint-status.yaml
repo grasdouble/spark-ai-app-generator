@@ -1,4 +1,4 @@
-# generated: 2026-03-09 (updated: 2026-03-09 — epic-1 code review completed, all stories done)
+# generated: 2026-03-09 (updated: 2026-03-10 — epic-2 code review completed, all stories done)
 # project: github-spark-clone
 # project_key: NOKEY
 # tracking_system: file-system
@@ -30,7 +30,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Optional epics (EP-06, EP-07, EP-08) should only be started after EP-01 to EP-05 are done
 
-generated: 2026-03-09-updated
+generated: 2026-03-10-updated
 project: github-spark-clone
 project_key: NOKEY
 tracking_system: file-system
@@ -55,13 +55,13 @@ development_status:
   # Priority: 2 (Critical) | FRs: FR2, FR6, FR12 | NFRs: NFR1, NFR6, NFR7
   # ─────────────────────────────────────────────────────────────────────────────
   epic-2: done
-  2-1-create-prompt-builders-ts-service: review
-  2-2-implement-buildsystemprompt: review
-  2-3-implement-task-prompt-builders: review
-  2-4-replace-inline-prompts-in-app-tsx: review
-  2-5-create-usegenerationengine-hook: review
-  2-6-create-usetemplatefiles-and-usesuggestionsengine-hooks: review
-  2-7-create-response-parser-ts-service: review
+  2-1-create-prompt-builders-ts-service: done
+  2-2-implement-buildsystemprompt: done
+  2-3-implement-task-prompt-builders: done
+  2-4-replace-inline-prompts-in-app-tsx: done
+  2-5-create-usegenerationengine-hook: done
+  2-6-create-usetemplatefiles-and-usesuggestionsengine-hooks: done
+  2-7-create-response-parser-ts-service: done
   epic-2-retrospective: optional
 
   # ─────────────────────────────────────────────────────────────────────────────

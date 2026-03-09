@@ -24,7 +24,7 @@ export interface TemplateManifest {
 
 export interface BuildSystemPromptOptions {
   templateManifest?: TemplateManifest
-  outputFormat?: 'json' | 'streaming'
+  outputFormat?: 'json' | 'streaming' | 'none'
 }
 
 export interface BuildGeneratePromptOptions {

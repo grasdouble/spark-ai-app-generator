@@ -1,6 +1,6 @@
 # Story 2.6: Create useTemplateFiles and useSuggestionsEngine hooks
 
-Status: review
+Status: done
 
 ## Story
 

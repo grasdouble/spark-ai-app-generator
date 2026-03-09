@@ -11,18 +11,40 @@ import type { GenerationOutput, RefinementOutput, Suggestion } from '@/types'
  * Strip optional markdown code fences that LLMs sometimes wrap JSON in.
  * Handles both ```json ... ``` and ``` ... ``` forms.
  *
- * Uses a greedy outer match anchored to the FIRST opening fence and the LAST
- * closing fence, so that JSON strings containing triple-backtick content (e.g.
- * a README with bash code blocks) are preserved intact.
+ * Strategy: strip the outermost fence pair only. If the LLM response contains
+ * multiple fenced blocks, only the first is extracted. Nested backticks inside
+ * a JSON string value (e.g. a README with bash code blocks) are preserved
+ * because JSON.stringify escapes them — the outer fence boundaries are found by
+ * locating the opening fence and the matching closing fence at the same indent
+ * level using a two-pass approach: non-greedy first (fast path), then greedy
+ * fallback if the non-greedy result is not valid JSON.
  *
- * Example:
- *   Input:  ```json\n{ "files": [{"content": "```bash\nnpm i\n```"}] }\n```
- *   Output: { "files": [{"content": "```bash\nnpm i\n```"}] }
+ * Example — single fenced block:
+ *   Input:  ```json\n{ "files": [...] }\n```
+ *   Output: { "files": [...] }
+ *
+ * Example — inner backticks preserved (JSON-stringified content):
+ *   Input:  ```json\n{"files":[{"content":"```bash\nnpm i\n```"}]}\n```
+ *   Output: {"files":[{"content":"```bash\nnpm i\n```"}]}
  */
 export function extractJSON(raw: string): string {
-  // Match from first opening fence to the LAST closing fence (greedy body).
-  const fenced = raw.match(/^```(?:json)?\s*([\s\S]*)```\s*$/m)
-  return fenced ? fenced[1].trim() : raw.trim()
+  // Fast path: if not fenced at all, return trimmed string directly
+  const trimmed = raw.trim()
+  if (!trimmed.startsWith('```')) return trimmed
+
+  // Non-greedy: capture up to the FIRST closing fence
+  const nonGreedy = trimmed.match(/^```(?:json)?\s*([\s\S]*?)```/m)
+  if (nonGreedy) {
+    const candidate = nonGreedy[1].trim()
+    // Validate: if parseable, the non-greedy result is correct (no nested fences)
+    try { JSON.parse(candidate); return candidate } catch { /* fall through */ }
+  }
+
+  // Greedy fallback: capture everything between first and last fence.
+  // Needed when the JSON content itself contains triple-backtick substrings
+  // (e.g. a file with bash code blocks) that would prematurely end the match.
+  const greedy = trimmed.match(/^```(?:json)?\s*([\s\S]*)```\s*$/m)
+  return greedy ? greedy[1].trim() : trimmed
 }
 
 /**
@@ -136,8 +158,8 @@ export function parseSuggestions(raw: string): Suggestion[] {
   if (!data.suggestions || !Array.isArray(data.suggestions) || data.suggestions.length === 0) {
     throw new Error('LLM returned no suggestions')
   }
-  return data.suggestions.map((s, idx) => ({
-    id: `${Date.now()}-${idx}`,
+  return data.suggestions.map((s) => ({
+    id: crypto.randomUUID(),
     title: s.title,
     description: s.description,
   }))

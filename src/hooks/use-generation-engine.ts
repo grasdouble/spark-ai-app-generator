@@ -15,14 +15,9 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import type { Generation, Suggestion, CallLLMOptions } from '@/types'
 import type { TemplateFile } from '@/lib/template-loader'
-import { buildSystemPrompt, buildGeneratePrompt, buildRefinePrompt, buildSuggestionPrompt } from '@/lib/prompt-builders'
-import { parseGenerationOutput, parseRefinementOutput, parseSuggestions } from '@/lib/response-parser'
+import { buildSystemPrompt, buildGeneratePrompt, buildRefinePrompt } from '@/lib/prompt-builders'
+import { parseGenerationOutput, parseRefinementOutput } from '@/lib/response-parser'
 import { reviewGeneratedFiles } from '@/lib/code-reviewer'
-
-// ── Delay before firing generateSuggestions after a main generation call ─────
-// Same constant as App.tsx — provides a cooldown so back-to-back LLM calls
-// don't immediately hit the same rate-limit window.
-const SUGGESTION_COOLDOWN_MS = 3000
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Public interfaces
@@ -64,43 +59,6 @@ export function useGenerationEngine({
    */
   const callLLMForReview = (_prompt: string, _large: boolean): Promise<string> =>
     callLLM({ mode: 'json', messages: [{ role: 'user', content: _prompt }] })
-
-  /**
-   * Generate suggestions for an existing generation.
-   * Runs in the background after generate/refine/applySuggestion.
-   * Errors are swallowed — suggestions are non-critical.
-   * Returns generated suggestions so callers can update their suggestions state.
-   */
-  const generateSuggestions = async (
-    generation: Generation,
-  ): Promise<Array<{ id: string; title: string; description: string }>> => {
-    // Delay to avoid hitting GitHub Models rate limits right after the main generation call
-    await new Promise(resolve => setTimeout(resolve, SUGGESTION_COOLDOWN_MS))
-    try {
-      const result = await callLLM({
-        mode: 'json',
-        messages: [
-          {
-            role: 'user',
-            content: buildSuggestionPrompt({
-              originalPrompt: generation.prompt,
-              fileList: generation.files.map(f => f.path),
-            }),
-          },
-        ],
-      })
-      // Story 2.7 Task 2: use parseSuggestions() from response-parser.ts
-      return parseSuggestions(result)
-    } catch (error) {
-      console.error('Failed to generate suggestions:', error)
-      // Return fallback suggestions so UI never shows an empty suggestions list
-      return [
-        { id: '1', title: 'Add animations', description: 'Use framer-motion for smooth transitions' },
-        { id: '2', title: 'Improve accessibility', description: 'Add ARIA labels and keyboard navigation' },
-        { id: '3', title: 'Add error handling', description: 'Implement comprehensive error boundaries' },
-      ]
-    }
-  }
 
   /**
    * Generate a new application from a user prompt.
@@ -181,10 +139,8 @@ ${f.content}
       }
 
       setCurrentGeneration(generation)
+      // onGenerationSaved triggers useSuggestionsEngine.generateSuggestions in App.tsx
       onGenerationSaved(generation)
-
-      // Fire suggestions in the background — don't block the success toast
-      generateSuggestions(generation)
 
       toast.success('Application generated successfully!')
     } catch (error) {
@@ -210,7 +166,9 @@ ${f.content}
       const result = await callLLM({
         mode: 'streaming',
         messages: [
-          { role: 'system', content: buildSystemPrompt({}) },
+          // outputFormat: 'none' — the refine user prompt already defines the JSON structure
+          // ({ "changes": [...] }). Omitting OUTPUT_FORMAT_RULES avoids contradicting it.
+          { role: 'system', content: buildSystemPrompt({ outputFormat: 'none' }) },
           {
             role: 'user',
             content: buildRefinePrompt({
@@ -263,7 +221,6 @@ ${f.content}
       }
       setCurrentGeneration(generation)
       onGenerationSaved(generation)
-      await generateSuggestions(generation)
       toast.success('Refinement applied!')
     } catch (error) {
       console.error('Refinement error:', error)
@@ -288,7 +245,9 @@ ${f.content}
       const result = await callLLM({
         mode: 'streaming',
         messages: [
-          { role: 'system', content: buildSystemPrompt({}) },
+          // outputFormat: 'none' — the refine user prompt already defines the JSON structure
+          // ({ "changes": [...] }). Omitting OUTPUT_FORMAT_RULES avoids contradicting it.
+          { role: 'system', content: buildSystemPrompt({ outputFormat: 'none' }) },
           {
             role: 'user',
             content: buildRefinePrompt({
@@ -349,8 +308,6 @@ ${f.content}
 
       setCurrentGeneration(generation)
       onGenerationSaved(generation)
-
-      await generateSuggestions(generation)
 
       toast.success('Improvement applied!')
     } catch (error) {
