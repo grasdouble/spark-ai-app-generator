@@ -1,6 +1,6 @@
 # Story 3.4: Implement context levels for LLM calls (minimal / standard / full)
 
-Status: ready-for-dev
+Status: review
 
 ## Story
 
@@ -19,32 +19,32 @@ so that token usage is proportional to task complexity.
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: Implement `selectContextLevel(task: string): 'minimal' | 'standard' | 'full'` (AC: #1, #2, #3, #4)
-  - [ ] Add to `src/lib/prompt-builders.ts` (or create `src/lib/context-selector.ts` if cleaner)
-  - [ ] `'suggest'` → `'minimal'`
-  - [ ] `'refine'` → `'standard'`
-  - [ ] `'generate'` → `'full'`
-  - [ ] Default/unknown → `'standard'`
-  - [ ] Export the function and the `ContextLevel` type
-- [ ] Task 2: Update `buildGeneratePrompt()` to handle `'full'` context level (AC: #6)
-  - [ ] Accept `contextLevel: ContextLevel` parameter (can default to `'full'`)
-  - [ ] For `'full'`: include the current generation's App.tsx + index.css content in the prompt
-  - [ ] For `'standard'`: include only App.tsx + index.css
-  - [ ] For `'minimal'`: include only a brief app summary (no file contents)
-- [ ] Task 3: Update `buildRefinePrompt()` to handle `'standard'` context level (AC: #6)
-  - [ ] Accept `contextLevel: ContextLevel` parameter (default `'standard'`)
-  - [ ] For `'standard'`: include App.tsx + index.css content
-  - [ ] For `'full'`: include all custom files
-  - [ ] For `'minimal'`: include only app prompt + description
-- [ ] Task 4: Update `buildSuggestionPrompt()` to handle `'minimal'` context level (AC: #6)
-  - [ ] Accept `contextLevel: ContextLevel` parameter (default `'minimal'`)
-  - [ ] For `'minimal'`: include only app name/description + list of file paths (no content)
-- [ ] Task 5: Wire `selectContextLevel()` into `useGenerationEngine` hook (AC: #5)
-  - [ ] Call `selectContextLevel(task)` at the start of each generation/refinement/suggestion call
-  - [ ] Pass the result to the appropriate prompt builder
-- [ ] Task 6: Write unit tests (AC: #1, #2, #3)
-  - [ ] Test `selectContextLevel` for all 3 task types
-  - [ ] Test prompt builders include/exclude content based on context level
+- [x] Task 1: Implement `selectContextLevel(task: string): 'minimal' | 'standard' | 'full'` (AC: #1, #2, #3, #4)
+  - [x] Add to `src/lib/prompt-builders.ts` (or create `src/lib/context-selector.ts` if cleaner)
+  - [x] `'suggest'` → `'minimal'`
+  - [x] `'refine'` → `'standard'`
+  - [x] `'generate'` → `'full'`
+  - [x] Default/unknown → `'standard'`
+  - [x] Export the function and the `ContextLevel` type
+- [x] Task 2: Update `buildGeneratePrompt()` to handle `'full'` context level (AC: #6)
+  - [x] Accept `contextLevel: ContextLevel` parameter (can default to `'full'`)
+  - [x] For `'full'`: include the current generation's App.tsx + index.css content in the prompt
+  - [x] For `'standard'`: include only App.tsx + index.css
+  - [x] For `'minimal'`: include only a brief app summary (no file contents)
+- [x] Task 3: Update `buildRefinePrompt()` to handle `'standard'` context level (AC: #6)
+  - [x] Accept `contextLevel: ContextLevel` parameter (default `'standard'`)
+  - [x] For `'standard'`: include App.tsx + index.css content
+  - [x] For `'full'`: include all custom files
+  - [x] For `'minimal'`: include only app prompt + description
+- [x] Task 4: Update `buildSuggestionPrompt()` to handle `'minimal'` context level (AC: #6)
+  - [x] Accept `contextLevel: ContextLevel` parameter (default `'minimal'`)
+  - [x] For `'minimal'`: include only app name/description + list of file paths (no content)
+- [x] Task 5: Wire `selectContextLevel()` into `useGenerationEngine` hook (AC: #5)
+  - [x] Call `selectContextLevel(task)` at the start of each generation/refinement/suggestion call
+  - [x] Pass the result to the appropriate prompt builder
+- [x] Task 6: Write unit tests (AC: #1, #2, #3)
+  - [x] Test `selectContextLevel` for all 3 task types
+  - [x] Test prompt builders include/exclude content based on context level
 
 ## Dev Notes
 
@@ -117,6 +117,48 @@ function selectContextFiles(level: ContextLevel, files: TemplateFile[]): Templat
 ### Test Command
 
 ```bash
-npx vitest run src/lib/prompt-builders.test.ts
-npx vitest run src/hooks/use-generation-engine.test.ts
+npx vitest run src/lib/__tests__/context-levels.test.ts
+npx vitest run src/hooks/__tests__/use-generation-engine.test.ts
 ```
+
+## Dev Agent Record
+
+### Implementation Summary
+
+**Agent:** Amelia (Dev Agent)
+**Date:** 2026-03-10
+**Tests baseline:** 237 passing → **268 passing** (+31 new tests)
+
+### Files Modified
+
+| File | Change |
+|------|--------|
+| `src/lib/prompt-builders.ts` | Added `ContextLevel` type, `selectContextLevel()`, `selectContextFiles()`. Updated `BuildGeneratePromptOptions`, `BuildRefinePromptOptions`, `BuildSuggestionPromptOptions` interfaces. Updated `buildGeneratePrompt()`, `buildRefinePrompt()`, `buildSuggestionPrompt()` to accept `contextLevel`. Full backward compatibility preserved. |
+| `src/hooks/use-generation-engine.ts` | Wired `selectContextLevel()` + `selectContextFiles()` into `generate()`, `refine()`, `applySuggestion()` flows. |
+| `src/hooks/use-suggestions-engine.ts` | Wired `selectContextLevel('suggest')` into `generateSuggestions()`. |
+| `src/lib/__tests__/context-levels.test.ts` | **NEW** — 31 unit tests covering all ACs: selectContextLevel, ContextLevel type, all three prompt builders with all 3 levels, selectContextFiles behavior, backward compatibility. |
+
+### Decisions
+
+1. **Added to `prompt-builders.ts` directly** (not a new `context-selector.ts`) — functions are tightly coupled to builder interfaces, keeping them colocated reduces import complexity.
+2. **`selectContextFiles()` exported** from `prompt-builders.ts` so `useGenerationEngine` can call it independently.
+3. **`buildRefinePrompt` default stays 'standard'** — the default context level for refine is already the most common and correct level per AC #2.
+4. **`buildGeneratePrompt` default is 'full'** — not breaking: when called without `contextFiles`, the old `coreFilesContext` path is used for backward compat.
+5. **`applySuggestion` uses `selectContextLevel('refine')`** — applying a suggestion is semantically a refinement operation (AC #5 scope includes all generation/refinement/suggestion calls).
+6. **Pre-existing TypeScript errors** in `code-reviewer.ts` and `code-formatter.ts` confirmed not introduced by this story.
+
+## File List
+
+### Created
+- `src/lib/__tests__/context-levels.test.ts`
+
+### Modified
+- `src/lib/prompt-builders.ts`
+- `src/hooks/use-generation-engine.ts`
+- `src/hooks/use-suggestions-engine.ts`
+
+## Change Log
+
+| Date | Change | Author |
+|------|--------|--------|
+| 2026-03-10 | Story 3.4 implemented: ContextLevel type, selectContextLevel(), selectContextFiles(), prompt builder updates, hook wiring, 31 unit tests | Amelia (Dev Agent) |

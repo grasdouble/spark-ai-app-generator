@@ -2,20 +2,22 @@
  * src/hooks/use-template-files.ts
  *
  * Encapsulates template loading logic (Story 2.6).
- * Previously scattered across App.tsx as useState + useEffect.
+ * Updated in Story 3.1 to also expose templateManifest.
  *
  * Exposes:
- *   - templateFiles: TemplateFile[]   — loaded template files
- *   - isLoadingTemplate: boolean      — true until load resolves or rejects
- *   - error: Error | null             — set on failure
+ *   - templateFiles: TemplateFile[]         — loaded template files (for template merge)
+ *   - templateManifest: TemplateManifest    — structured manifest (for prompt building)
+ *   - isLoadingTemplate: boolean            — true until load resolves or rejects
+ *   - error: Error | null                   — set on failure
  */
 
 import { useState, useEffect } from 'react'
 import { toast } from 'sonner'
-import { loadTemplateFiles, type TemplateFile } from '@/lib/template-loader'
+import { loadTemplateFiles, loadTemplateManifest, type TemplateFile, type TemplateManifest } from '@/lib/template-loader'
 
 export function useTemplateFiles() {
   const [templateFiles, setTemplateFiles] = useState<TemplateFile[]>([])
+  const [templateManifest] = useState<TemplateManifest>(() => loadTemplateManifest())
   const [isLoadingTemplate, setIsLoadingTemplate] = useState(true)
   const [error, setError] = useState<Error | null>(null)
 
@@ -32,5 +34,5 @@ export function useTemplateFiles() {
       })
   }, [])
 
-  return { templateFiles, isLoadingTemplate, error }
+  return { templateFiles, templateManifest, isLoadingTemplate, error }
 }

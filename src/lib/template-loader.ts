@@ -1,10 +1,48 @@
+import { TEMPLATE_MANIFEST, ALLOWED_IMPORTS } from './template-manifest'
+
 export interface TemplateFile {
   path: string
   content: string
   language: string
 }
 
+export interface TemplateManifest {
+  availableComponents: string[]
+  availableUtilities: string[]
+  allowedImports: string[]
+  manifest: string
+}
+
 const TEMPLATE_BASE = '/spark-template-main-70614e8'
+
+// Static list of shadcn/ui component names (derived from TEMPLATE_FILES, src/components/ui/)
+const COMPONENT_FILES = [
+  'accordion', 'alert', 'alert-dialog', 'aspect-ratio', 'avatar', 'badge',
+  'breadcrumb', 'button', 'calendar', 'card', 'carousel', 'chart', 'checkbox',
+  'collapsible', 'command', 'context-menu', 'dialog', 'drawer', 'dropdown-menu',
+  'form', 'hover-card', 'input', 'input-otp', 'label', 'menubar',
+  'navigation-menu', 'pagination', 'popover', 'progress', 'radio-group',
+  'resizable', 'scroll-area', 'select', 'separator', 'sheet', 'sidebar',
+  'skeleton', 'slider', 'sonner', 'switch', 'table', 'tabs', 'textarea',
+  'toggle', 'toggle-group', 'tooltip',
+]
+
+// Static list of utility module names (derived from TEMPLATE_FILES, src/lib/)
+const UTILITY_FILES = ['utils', 'code-formatter', 'export', 'syntax-highlighter']
+
+/**
+ * Returns a structured manifest of the Spark template for LLM prompt injection.
+ * This is a pure, synchronous function — no network requests.
+ * Replaces the full-file-content injection pattern from getTemplateStructureDescription().
+ */
+export function loadTemplateManifest(): TemplateManifest {
+  return {
+    availableComponents: COMPONENT_FILES,
+    availableUtilities: UTILITY_FILES,
+    allowedImports: ALLOWED_IMPORTS,
+    manifest: TEMPLATE_MANIFEST,
+  }
+}
 
 const TEMPLATE_FILES = [
   // App entry points

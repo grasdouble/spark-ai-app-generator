@@ -16,7 +16,7 @@
 
 import { useState } from 'react'
 import type { Generation, Suggestion, CallLLMOptions } from '@/types'
-import { buildSuggestionPrompt } from '@/lib/prompt-builders'
+import { buildSuggestionPrompt, selectContextLevel } from '@/lib/prompt-builders'
 import { parseSuggestions } from '@/lib/response-parser'
 
 // ── Rate-limit cooldown ────────────────────────────────────────────────────────
@@ -47,6 +47,7 @@ export function useSuggestionsEngine({ callLLM }: UseSuggestionsEngineOptions) {
     await new Promise(resolve => setTimeout(resolve, SUGGESTION_COOLDOWN_MS))
 
     try {
+      // Story 3.4: pass contextLevel='minimal' — suggestions only need app summary + file paths
       const result = await callLLM({
         mode: 'json',
         messages: [
@@ -55,6 +56,7 @@ export function useSuggestionsEngine({ callLLM }: UseSuggestionsEngineOptions) {
             content: buildSuggestionPrompt({
               originalPrompt: generation.prompt,
               fileList: generation.files.map(f => f.path),
+              contextLevel: selectContextLevel('suggest'),
             }),
           },
         ],

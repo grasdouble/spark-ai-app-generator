@@ -68,12 +68,12 @@ development_status:
   # EPIC 3 — Template Manifest & Context Management
   # Priority: 3 (High) | FRs: FR5, FR10, FR14, FR17 | NFRs: NFR5
   # ─────────────────────────────────────────────────────────────────────────────
-  epic-3: in-progress
-  3-1-define-template-manifest-with-dynamic-component-and-utility-listing: ready-for-dev
-  3-2-define-allowed-forbidden-files-and-imports: ready-for-dev
-  3-3-inject-manifest-into-system-prompt: ready-for-dev
-  3-4-implement-context-levels-minimal-standard-full: ready-for-dev
-  3-5-clarify-and-enforce-usekv-vs-uselocalstorage: ready-for-dev
+  epic-3: done
+  3-1-define-template-manifest-with-dynamic-component-and-utility-listing: review
+  3-2-define-allowed-forbidden-files-and-imports: review
+  3-3-inject-manifest-into-system-prompt: review
+  3-4-implement-context-levels-minimal-standard-full: review
+  3-5-clarify-and-enforce-usekv-vs-uselocalstorage: review
   epic-3-retrospective: optional
 
   # ─────────────────────────────────────────────────────────────────────────────

@@ -14,8 +14,8 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
 import type { Generation, Suggestion, CallLLMOptions } from '@/types'
-import type { TemplateFile } from '@/lib/template-loader'
-import { buildSystemPrompt, buildGeneratePrompt, buildRefinePrompt } from '@/lib/prompt-builders'
+import type { TemplateFile, TemplateManifest } from '@/lib/template-loader'
+import { buildSystemPrompt, buildGeneratePrompt, buildRefinePrompt, selectContextLevel, selectContextFiles } from '@/lib/prompt-builders'
 import { parseGenerationOutput, parseRefinementOutput } from '@/lib/response-parser'
 import { reviewGeneratedFiles } from '@/lib/code-reviewer'
 
@@ -26,6 +26,7 @@ import { reviewGeneratedFiles } from '@/lib/code-reviewer'
 export interface UseGenerationEngineOptions {
   callLLM: (options: CallLLMOptions) => Promise<string>
   templateFiles: TemplateFile[]
+  templateManifest?: TemplateManifest
   onGenerationSaved: (generation: Generation) => void
 }
 
@@ -46,6 +47,7 @@ export interface UseGenerationEngineReturn {
 export function useGenerationEngine({
   callLLM,
   templateFiles,
+  templateManifest,
   onGenerationSaved,
 }: UseGenerationEngineOptions): UseGenerationEngineReturn {
   const [isGenerating, setIsGenerating] = useState(false)
@@ -84,27 +86,23 @@ export function useGenerationEngine({
     setIsGenerating(true)
 
     try {
-      const coreFiles = templateFiles.filter(
-        f => f.path === 'src/App.tsx' || f.path === 'src/index.css' || f.path === 'index.html',
-      )
-
-      const coreFilesContext = coreFiles
-        .map(
-          f => `
-File: ${f.path}
-\`\`\`${f.language}
-${f.content}
-\`\`\`
-`,
-        )
-        .join('\n\n')
+      // Story 3.4: use context level 'full' for generation (all custom files, no ui/)
+      const contextLevel = selectContextLevel('generate')
+      const contextFiles = selectContextFiles(contextLevel, templateFiles)
 
       setStreamingContent('')
       const result = await callLLM({
         mode: 'streaming',
         messages: [
-          { role: 'system', content: buildSystemPrompt({}) },
-          { role: 'user', content: buildGeneratePrompt({ userRequest: prompt, coreFilesContext }) },
+          { role: 'system', content: buildSystemPrompt({ templateManifest }) },
+          {
+            role: 'user',
+            content: buildGeneratePrompt({
+              userRequest: prompt,
+              contextFiles,
+              contextLevel,
+            }),
+          },
         ],
         onChunk: partial => {
           setStreamingContent(partial)
@@ -162,19 +160,23 @@ ${f.content}
     setIsGenerating(true)
 
     try {
+      // Story 3.4: use context level 'standard' for refinement (App.tsx + index.css only)
+      const contextLevel = selectContextLevel('refine')
+
       setStreamingContent('')
       const result = await callLLM({
         mode: 'streaming',
         messages: [
           // outputFormat: 'none' — the refine user prompt already defines the JSON structure
           // ({ "changes": [...] }). Omitting OUTPUT_FORMAT_RULES avoids contradicting it.
-          { role: 'system', content: buildSystemPrompt({ outputFormat: 'none' }) },
+          { role: 'system', content: buildSystemPrompt({ templateManifest, outputFormat: 'none' }) },
           {
             role: 'user',
             content: buildRefinePrompt({
               originalPrompt: currentGeneration.prompt,
               refinement,
               currentFiles: currentGeneration.files,
+              contextLevel,
             }),
           },
         ],
@@ -241,19 +243,23 @@ ${f.content}
     const newPrompt = `${currentGeneration.prompt}\n\nImprovement: ${suggestion.title} - ${suggestion.description}`
 
     try {
+      // Story 3.4: applySuggestion is a refinement operation — use 'standard' context level
+      const contextLevel = selectContextLevel('refine')
+
       setStreamingContent('')
       const result = await callLLM({
         mode: 'streaming',
         messages: [
           // outputFormat: 'none' — the refine user prompt already defines the JSON structure
           // ({ "changes": [...] }). Omitting OUTPUT_FORMAT_RULES avoids contradicting it.
-          { role: 'system', content: buildSystemPrompt({ outputFormat: 'none' }) },
+          { role: 'system', content: buildSystemPrompt({ templateManifest, outputFormat: 'none' }) },
           {
             role: 'user',
             content: buildRefinePrompt({
               originalPrompt: currentGeneration.prompt,
               refinement: `${suggestion.title} - ${suggestion.description}`,
               currentFiles: currentGeneration.files,
+              contextLevel,
             }),
           },
         ],

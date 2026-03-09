@@ -23,6 +23,11 @@ import { LivePreview } from '@/components/LivePreview'
 import { exportAsZip } from '@/lib/export'
 import { computeBackoffMs } from '@/lib/retry'
 
+// ── Persistence boundary ─────────────────────────────────────────────────────
+// Builder tool state (history, session): useLocalStorage from '@/hooks/use-local-storage'
+// Generated app state: useKV from '@github/spark/hooks' (injected into generated code via prompts)
+// These two must NEVER cross — useKV in builder code would conflict with the generated app runtime.
+
 interface CatalogModel {
   id: string
   name: string

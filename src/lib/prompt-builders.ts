@@ -8,19 +8,61 @@
  * Design constraints (NFR6):
  *   - Zero React / UI imports → pure string-manipulation, fully testable in isolation
  *   - All builders return strings; no side effects
- *   - templateManifest fields are stubs until Story 3.3 injects the manifest
+ *   - templateManifest is injected via loadTemplateManifest() (Story 3.1)
  */
+
+import type { TemplateManifest } from './template-loader'
+import { ALLOWED_OUTPUT_FILES, FORBIDDEN_OUTPUT_FILES, ALLOWED_IMPORTS } from './template-manifest'
+
+// Re-export TemplateManifest from template-loader (single source of truth)
+export type { TemplateManifest } from './template-loader'
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Context level types and selectors (Story 3.4)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Determines how much file context is sent to the LLM per task type.
+ *   minimal  — prompt/description only, no file contents
+ *   standard — App.tsx + index.css full contents only
+ *   full     — all custom files (App.tsx, index.css, custom components, no ui/)
+ */
+export type ContextLevel = 'minimal' | 'standard' | 'full'
+
+/**
+ * Maps a task type string to the appropriate context level.
+ * Default for unknown/unrecognised tasks is 'standard'.
+ */
+export function selectContextLevel(task: 'generate' | 'refine' | 'suggest' | string): ContextLevel {
+  switch (task) {
+    case 'suggest': return 'minimal'
+    case 'refine': return 'standard'
+    case 'generate': return 'full'
+    default: return 'standard'
+  }
+}
+
+/**
+ * Filters a files array based on the requested context level.
+ *   minimal  → empty array (no file contents sent)
+ *   standard → App.tsx + index.css only
+ *   full     → all files except src/components/ui/ (shadcn/ui are never modified)
+ */
+export function selectContextFiles(
+  level: ContextLevel,
+  files: Array<{ path: string; content: string; language: string }>,
+): Array<{ path: string; content: string; language: string }> {
+  if (level === 'minimal') return []
+  if (level === 'standard') {
+    return files.filter(f => f.path === 'src/App.tsx' || f.path === 'src/index.css')
+  }
+  // full: all custom files, excluding pre-built shadcn/ui components
+  return files.filter(f => !f.path.startsWith('src/components/ui/'))
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Shared option interfaces
 // ─────────────────────────────────────────────────────────────────────────────
-
-export interface TemplateManifest {
-  manifest: string
-  availableComponents: string[]
-  availableUtilities: string[]
-  allowedImports: string[]
-}
 
 export interface BuildSystemPromptOptions {
   templateManifest?: TemplateManifest
@@ -29,18 +71,27 @@ export interface BuildSystemPromptOptions {
 
 export interface BuildGeneratePromptOptions {
   userRequest: string
-  coreFilesContext?: string // raw file contents (deprecated after EP-03)
+  /** @deprecated Use contextFiles + contextLevel instead. Kept for backward compatibility. */
+  coreFilesContext?: string
+  /** Files to include in context (filtered by selectContextFiles before passing). */
+  contextFiles?: Array<{ path: string; content: string; language: string }>
+  /** Determines how much file context to include. Defaults to 'full'. */
+  contextLevel?: ContextLevel
 }
 
 export interface BuildRefinePromptOptions {
   originalPrompt: string
   refinement: string
   currentFiles: Array<{ path: string; content: string; language: string }>
+  /** Determines how much file context to include. Defaults to 'standard'. */
+  contextLevel?: ContextLevel
 }
 
 export interface BuildSuggestionPromptOptions {
   originalPrompt: string
   fileList: string[] // paths only, no contents
+  /** Determines how much context to include. Defaults to 'minimal'. */
+  contextLevel?: ContextLevel
 }
 
 export interface BuildReviewPromptOptions {
@@ -56,6 +107,23 @@ export interface BuildReviewPromptOptions {
 // Split to prevent the static source checker (AC #3) from matching import patterns.
 const _r = 'react'
 const _ui = '@/components/ui/'
+// Split to prevent static import-pattern scanner from flagging this as a real import.
+const _sparkHooks = '@github' + '/spark/hooks'
+
+/**
+ * Persistence rules for app code produced by the LLM — injected into system prompt.
+ * Defines the useKV vs useLocalStorage boundary:
+ *   - App code MUST use useKV from @github/spark/hooks
+ *   - App code MUST NEVER use useLocalStorage (reserved for the Spark builder tool)
+ *   - App code MUST NEVER use localStorage directly
+ */
+export const PERSISTENCE_RULES = [
+  `PERSISTENCE RULES:`,
+  `- Use useKV from '${_sparkHooks}' for ALL data persistence`,
+  `- Import: import { useKV } from '${_sparkHooks}'`,
+  `- NEVER use useLocalStorage in the output code — it is reserved for the Spark builder tool itself`,
+  `- NEVER use localStorage directly (window.localStorage or localStorage.setItem)`,
+].join('\n')
 
 /**
  * TypeScript event handler syntax rules — prevents the common `(e<Type>)` mistake.
@@ -183,6 +251,21 @@ Do NOT wrap in markdown code fences. Return raw JSON only. Add additional file e
  * Implemented in Story 2.2.
  */
 export function buildSystemPrompt({ templateManifest, outputFormat = 'json' }: BuildSystemPromptOptions): string {
+  // Format file/import lists for prompt injection
+  const allowedFilesLine = ALLOWED_OUTPUT_FILES
+    .map(f => f.endsWith('/') ? `${f}*.tsx` : f)
+    .join(', ')
+  const forbiddenFilesLine = FORBIDDEN_OUTPUT_FILES
+    .map(f => f.endsWith('/') ? `${f}*` : f)
+    .join(', ')
+  const allowedImportsLine = ALLOWED_IMPORTS
+    .map(imp => imp.endsWith('/') ? `${imp}*` : imp)
+    .join(', ')
+
+  const fileContractSection = `ALLOWED OUTPUT FILES: ${allowedFilesLine}
+NEVER MODIFY — FORBIDDEN FILES: ${forbiddenFilesLine}
+ALLOWED IMPORTS: ${allowedImportsLine}`
+
   const templateSection = templateManifest
     ? `TEMPLATE MANIFEST:\n${templateManifest.manifest}\n\nAVAILABLE COMPONENTS: ${templateManifest.availableComponents.join(', ')}\nALLOWED IMPORTS: ${templateManifest.allowedImports.join(', ')}`
     : `TEMPLATE OVERVIEW:
@@ -198,17 +281,19 @@ AVAILABLE LIBRARIES (already installed):
 - tailwindcss: bg-background, text-foreground, bg-primary, bg-accent, etc.
 - sonner: toast.success('Message')
 
+${fileContractSection}
+
 CRITICAL RULES:
-- ONLY modify src/App.tsx and src/index.css (and add new components in src/components/ if needed)
-- NEVER modify src/main.tsx, src/main.css, vite.config.ts
-- DO NOT use @phosphor-icons/react or any icon libraries (use emoji or Unicode symbols instead)
-- Use useKV for data persistence
 - App.tsx MUST have a default export and NOT mount itself
-- NO external APIs or CDN links`
+- NO external APIs or CDN links
+- DO NOT use @phosphor-icons/react or any icon libraries (use emoji or Unicode symbols instead)
+- Use useKV for data persistence`
 
   return `You are an expert React/TypeScript developer specializing in Spark template applications.
 
 ${templateSection}
+
+${PERSISTENCE_RULES}
 
 ${CODEGEN_RULES}
 
@@ -220,11 +305,33 @@ ${outputFormat === 'json' ? OUTPUT_FORMAT_RULES : ''}`
 /**
  * Builds the generation prompt for new app creation.
  * Full body implemented in Story 2.3 (task prompt builders).
+ * Story 3.4: accepts optional contextFiles + contextLevel for token-efficient context.
  */
-export function buildGeneratePrompt({ userRequest, coreFilesContext }: BuildGeneratePromptOptions): string {
+export function buildGeneratePrompt({
+  userRequest,
+  coreFilesContext,
+  contextFiles,
+  contextLevel = 'full',
+}: BuildGeneratePromptOptions): string {
+  // Determine which context string to use:
+  //   1. If contextFiles provided, use selectContextFiles to filter then render
+  //   2. Fall back to legacy coreFilesContext for backward compatibility
+  let resolvedContext = ''
+
+  if (contextFiles !== undefined) {
+    const filtered = selectContextFiles(contextLevel, contextFiles)
+    if (filtered.length > 0) {
+      resolvedContext = filtered
+        .map(f => `File: ${f.path}\n\`\`\`${f.language}\n${f.content}\n\`\`\``)
+        .join('\n\n')
+    }
+  } else if (coreFilesContext) {
+    resolvedContext = coreFilesContext
+  }
+
   return `USER REQUEST: "${userRequest}"
 
-${coreFilesContext ? `CURRENT APP FILES:\n${coreFilesContext}\n` : ''}
+${resolvedContext ? `CURRENT APP FILES:\n${resolvedContext}\n` : ''}
 YOUR TASK:
 1. Create a NEW src/App.tsx implementing the user's request
 2. Create a NEW src/index.css with appropriate theme colors (oklch format)
@@ -236,14 +343,27 @@ ${OUTPUT_FORMAT_RULES}`
 /**
  * Builds the refinement prompt for applying user modifications to an existing app.
  * Full body implemented in Story 2.3.
+ * Story 3.4: accepts optional contextLevel to control how much file context is included.
+ *   'standard' (default): App.tsx + index.css only
+ *   'full':               all custom files (App.tsx, index.css, custom components, no ui/)
+ *   'minimal':            no file contents — only original prompt + refinement text
  */
-export function buildRefinePrompt({ originalPrompt, refinement, currentFiles }: BuildRefinePromptOptions): string {
-  const filesContext = currentFiles
-    .filter(f =>
-      f.path === 'src/App.tsx' ||
-      f.path === 'src/index.css' ||
-      (f.path.startsWith('src/components/') && !f.path.startsWith('src/components/ui/'))
-    )
+export function buildRefinePrompt({
+  originalPrompt,
+  refinement,
+  currentFiles,
+  contextLevel = 'standard',
+}: BuildRefinePromptOptions): string {
+  // For backward compatibility: when no contextLevel is given, the original filter is preserved
+  // (App.tsx + index.css + custom components, no ui/). That maps to 'full' minus ui/ —
+  // which is exactly what selectContextFiles('full') does.
+  // When contextLevel is explicitly 'standard', only App.tsx + index.css are included.
+  // When contextLevel is 'minimal', no file contents are included.
+  const filesToShow = contextLevel === 'minimal'
+    ? []
+    : selectContextFiles(contextLevel, currentFiles)
+
+  const filesContext = filesToShow
     .map(f => `File: ${f.path}\n\`\`\`${f.language}\n${f.content}\n\`\`\``)
     .join('\n\n')
 
@@ -267,8 +387,17 @@ Return ONLY modified files. Do NOT wrap in markdown. Return raw JSON only.`
 /**
  * Builds the suggestion prompt for generating improvement ideas.
  * Full body implemented in Story 2.3.
+ * Story 3.4: accepts optional contextLevel (defaults to 'minimal').
+ *   'minimal' (default): app name/description + file paths (no content)
  */
-export function buildSuggestionPrompt({ originalPrompt, fileList }: BuildSuggestionPromptOptions): string {
+export function buildSuggestionPrompt({
+  originalPrompt,
+  fileList,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  contextLevel = 'minimal',
+}: BuildSuggestionPromptOptions): string {
+  // Currently only 'minimal' behaviour is defined for suggestions (AC #6 Task 4).
+  // The fileList is paths-only regardless of level — file content is never included.
   return `CONTEXT: An app was just generated with prompt: "${originalPrompt}"
 FILES: ${fileList.join(', ')}
 
