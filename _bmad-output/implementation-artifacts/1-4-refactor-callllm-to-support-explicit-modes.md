@@ -1,0 +1,128 @@
+# Story 1.4: Refactor callLLM() to support explicit modes
+
+Status: ready-for-dev
+
+## Story
+
+As the system,
+I want `callLLM()` to accept a `mode` parameter (`'text' | 'json' | 'streaming'`),
+so that each call type is explicit and the function does not mix concerns.
+
+## Acceptance Criteria
+
+1. **Given** `mode: 'json'` is passed **Then** the call is non-streamed and `response_format` is set when supported
+2. **Given** `mode: 'streaming'` is passed **Then** the call uses SSE and calls `onChunk` with each delta
+3. **Given** `mode: 'text'` is passed **Then** the call is non-streamed with no special format
+4. All existing callers are updated to use the new signature
+5. No behavior regression occurs on generation, refinement, or suggestion flows
+
+## Tasks / Subtasks
+
+- [ ] Task 1: Refactor `callLLM` signature in `App.tsx` (AC: #1, #2, #3)
+  - [ ] Change signature from `callLLM(prompt: string, _large = false, onChunk?: (partial: string) => void)` to `callLLM({ mode, messages, onChunk? }: CallLLMOptions): Promise<string>`
+  - [ ] Define `CallLLMOptions` interface (or inline type): `{ mode: 'text' | 'json' | 'streaming'; messages: Array<{ role: string; content: string }>; onChunk?: (partial: string) => void }`
+  - [ ] Remove the `_large` parameter entirely (unused)
+  - [ ] Set `useStream = mode === 'streaming'`
+  - [ ] Set `supportsJsonFormat = mode === 'json' && !useStream && (modelDef?.publisher?.toLowerCase().includes('openai') ?? false)`
+  - [ ] Keep all existing streaming SSE logic for `mode: 'streaming'`
+  - [ ] Keep all existing JSON non-stream logic for `mode: 'json'` and `mode: 'text'`
+- [ ] Task 2: Update all callers of `callLLM` in `App.tsx` (AC: #4, #5)
+  - [ ] Update `handleGenerate` call: `callLLM({ mode: 'streaming', messages: [...], onChunk })`
+  - [ ] Update `handleApplySuggestion` call: `callLLM({ mode: 'streaming', messages: [...], onChunk })`
+  - [ ] Update `handleRefine` call: `callLLM({ mode: 'streaming', messages: [...], onChunk })`
+  - [ ] Update `generateSuggestions` call: `callLLM({ mode: 'json', messages: [...] })`
+  - [ ] Update `code-reviewer.ts` callLLM usage: it receives `callLLM` as a callback — update the callback signature
+- [ ] Task 3: Update `reviewCodeWithLLM` signature in `code-reviewer.ts` (AC: #4)
+  - [ ] The `callLLM` callback parameter in `reviewCodeWithLLM` currently has signature `(prompt: string, large: boolean) => Promise<string>`
+  - [ ] Update to match new interface: `(options: CallLLMOptions) => Promise<string>` or use a simpler local wrapper
+  - [ ] Verify `reviewGeneratedFiles` still works end-to-end
+- [ ] Task 4: Write unit tests for the new `callLLM` modes (AC: #1, #2, #3)
+  - [ ] Mock `fetch` and verify: `mode: 'json'` → `stream: false`, `response_format` set for OpenAI
+  - [ ] Mock `fetch` and verify: `mode: 'text'` → `stream: false`, no `response_format`
+  - [ ] Mock SSE stream and verify: `mode: 'streaming'` → calls `onChunk` with deltas
+  - [ ] Verify: `mode: 'streaming'` without `onChunk` throws or defaults gracefully
+
+## Dev Notes
+
+### Current State Analysis
+
+**Current `callLLM` signature in `App.tsx` (lines ~275–337):**
+```typescript
+const callLLM = async (
+  prompt: string,
+  _large = false,
+  onChunk?: (partial: string) => void
+): Promise<string>
+```
+
+Key logic:
+- `useStream = !!onChunk` → derives streaming from presence of callback (implicit, fragile)
+- `supportsJsonFormat = !useStream && (modelDef?.publisher?.toLowerCase().includes('openai') ?? false)` → no explicit json mode
+- Uses `messages: [{ role: 'user', content: prompt }]` — only single user message
+
+**`code-reviewer.ts` receives callLLM as:**
+```typescript
+callLLM: (prompt: string, large: boolean) => Promise<string>
+```
+And calls it as: `await callLLM(reviewPrompt, false)`
+
+### New Interface Design
+
+```typescript
+export interface CallLLMOptions {
+  mode: 'text' | 'json' | 'streaming'
+  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>
+  onChunk?: (partial: string) => void
+}
+```
+
+**For the code reviewer:** Create a compatibility wrapper in App.tsx when passing callLLM to `reviewGeneratedFiles`:
+```typescript
+const callLLMForReview = (prompt: string, _large: boolean): Promise<string> =>
+  callLLM({ mode: 'json', messages: [{ role: 'user', content: prompt }] })
+```
+
+### Migration Strategy
+
+Since this is an internal refactor in `App.tsx` and `code-reviewer.ts`, all callers are updated atomically. No API surface change visible to end users.
+
+**Current callers:**
+1. `handleGenerate` (line ~557): `callLLM(generationPromptText, true, onChunk)` → `callLLM({ mode: 'streaming', messages: [{ role: 'user', content: generationPromptText }], onChunk })`
+2. `handleApplySuggestion` (line ~764): same pattern → `mode: 'streaming'`
+3. `handleRefine` (line ~871): same pattern → `mode: 'streaming'`
+4. `generateSuggestions` (line ~366): `callLLM(promptText, false)` → `callLLM({ mode: 'json', messages: [{ role: 'user', content: promptText }] })`
+5. `code-reviewer.ts`: uses wrapper (see above)
+
+### Rate Limit & Backoff Note
+
+The current `callLLM` has a single retry on 429 with `callLLM(prompt, _large, onChunk)` recursion (line ~305). Story 1.5 will replace this with iterative backoff — for now, update the recursive call to use the new interface: `callLLM({ mode, messages, onChunk })`.
+
+### Project Structure Notes
+
+- `src/App.tsx` — primary changes (callLLM refactor + all callers updated)
+- `src/lib/code-reviewer.ts` — update callback type signature
+- No new files required in this story
+
+### References
+
+- [Source: _bmad-output/planning-artifacts/epics.md#Story-1.4]
+- [Source: src/App.tsx#callLLM lines ~275–337]
+- [Source: src/App.tsx#handleGenerate line ~557]
+- [Source: src/App.tsx#handleApplySuggestion line ~764]
+- [Source: src/App.tsx#handleRefine line ~871]
+- [Source: src/App.tsx#generateSuggestions line ~366]
+- [Source: src/lib/code-reviewer.ts#reviewCodeWithLLM lines ~109–236]
+
+## Dev Agent Record
+
+### Agent Model Used
+
+github-copilot/claude-sonnet-4.6
+
+### Debug Log References
+
+### Completion Notes List
+
+### File List
+
+### Change Log

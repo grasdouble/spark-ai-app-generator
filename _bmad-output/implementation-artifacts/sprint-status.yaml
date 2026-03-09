@@ -1,0 +1,130 @@
+# generated: 2026-03-09 (updated: 2026-03-09 — stories 3.1 and 5.3 renamed to match epics.md)
+# project: github-spark-clone
+# project_key: NOKEY
+# tracking_system: file-system
+# story_location: _bmad-output/implementation-artifacts
+
+# STATUS DEFINITIONS:
+# ==================
+# Epic Status:
+#   - backlog: Epic not yet started
+#   - in-progress: Epic actively being worked on
+#   - done: All stories in epic completed
+#
+# Story Status:
+#   - backlog: Story only exists in epic file
+#   - ready-for-dev: Story file created in stories folder
+#   - in-progress: Developer actively working on implementation
+#   - review: Ready for code review (via Dev's code-review workflow)
+#   - done: Story completed
+#
+# Retrospective Status:
+#   - optional: Can be completed but not required
+#   - done: Retrospective has been completed
+#
+# WORKFLOW NOTES:
+# ===============
+# - Epic transitions to 'in-progress' automatically when first story is created
+# - Stories can be worked in parallel if team capacity allows
+# - SM typically creates next story after previous one is 'done' to incorporate learnings
+# - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
+# - Optional epics (EP-06, EP-07, EP-08) should only be started after EP-01 to EP-05 are done
+
+generated: 2026-03-09-updated
+project: github-spark-clone
+project_key: NOKEY
+tracking_system: file-system
+story_location: _bmad-output/implementation-artifacts
+
+development_status:
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # EPIC 1 — Structured JSON Output & Robust callLLM
+  # Priority: 1 (Critical) | FRs: FR1, FR8, FR19 | NFRs: NFR2, NFR3
+  # ─────────────────────────────────────────────────────────────────────────────
+  epic-1: in-progress
+  1-1-define-json-output-schema: ready-for-dev
+  1-2-update-generation-prompts-to-request-json: ready-for-dev
+  1-3-replace-parsefileblocks-with-json-parser: ready-for-dev
+  1-4-refactor-callllm-to-support-explicit-modes: ready-for-dev
+  1-5-replace-recursive-retry-with-exponential-backoff: ready-for-dev
+  epic-1-retrospective: optional
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # EPIC 2 — Prompt Builder Layer & Architecture Refactor
+  # Priority: 2 (Critical) | FRs: FR2, FR6, FR12 | NFRs: NFR1, NFR6, NFR7
+  # ─────────────────────────────────────────────────────────────────────────────
+  epic-2: in-progress
+  2-1-create-prompt-builders-ts-service: ready-for-dev
+  2-2-implement-buildsystemprompt: ready-for-dev
+  2-3-implement-task-prompt-builders: ready-for-dev
+  2-4-replace-inline-prompts-in-app-tsx: ready-for-dev
+  2-5-create-usegenerationengine-hook: ready-for-dev
+  2-6-create-usetemplatefiles-and-usesuggestionsengine-hooks: ready-for-dev
+  2-7-create-response-parser-ts-service: ready-for-dev
+  epic-2-retrospective: optional
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # EPIC 3 — Template Manifest & Context Management
+  # Priority: 3 (High) | FRs: FR5, FR10, FR14, FR17 | NFRs: NFR5
+  # ─────────────────────────────────────────────────────────────────────────────
+  epic-3: in-progress
+  3-1-define-template-manifest-with-dynamic-component-and-utility-listing: ready-for-dev
+  3-2-define-allowed-forbidden-files-and-imports: ready-for-dev
+  3-3-inject-manifest-into-system-prompt: ready-for-dev
+  3-4-implement-context-levels-minimal-standard-full: ready-for-dev
+  3-5-clarify-and-enforce-usekv-vs-uselocalstorage: ready-for-dev
+  epic-3-retrospective: optional
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # EPIC 4 — Local Validation & File Contract Enforcement
+  # Priority: 4 (High) | FRs: FR7, FR13 | NFRs: NFR2
+  # ─────────────────────────────────────────────────────────────────────────────
+  epic-4: in-progress
+  4-1-create-output-validator-ts-service: ready-for-dev
+  4-2-implement-allowed-files-and-forbidden-imports-check: ready-for-dev
+  4-3-implement-export-default-and-file-contract-validation: ready-for-dev
+  4-4-re-enable-code-reviewer-for-initial-generation: ready-for-dev
+  epic-4-retrospective: optional
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # EPIC 5 — Observability, Pipeline & Incremental Changes
+  # Priority: 5 (Medium) | FRs: FR3, FR15, FR18 | NFRs: NFR5
+  # ─────────────────────────────────────────────────────────────────────────────
+  epic-5: in-progress
+  5-1-create-observability-logger: ready-for-dev
+  5-2-wire-observability-to-all-callllm-calls: ready-for-dev
+  5-3-define-explicit-pipeline-interface-and-intent-classification: ready-for-dev
+  5-4-implement-incremental-json-change-format: ready-for-dev
+  epic-5-retrospective: optional
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # EPIC 6 — Model Routing (OPTIONAL ⚪)
+  # Priority: Optional | FRs: FR4, FR16 | Depends on: EP-01, EP-05
+  # ⚠️ Do not start until EP-01 through EP-05 are all done
+  # ─────────────────────────────────────────────────────────────────────────────
+  epic-6: backlog
+  6-1-create-model-router-ts-service: backlog
+  6-2-define-default-model-routing-table: backlog
+  6-3-wire-model-router-to-callllm-calls: backlog
+  epic-6-retrospective: optional
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # EPIC 7 — Streaming UX Rework (OPTIONAL ⚪)
+  # Priority: Optional | FRs: FR9 | NFRs: NFR4 | Depends on: EP-01, EP-01 (Story 1.4)
+  # ⚠️ Involves a product UX decision — do not start without alignment on replacement UX
+  # ─────────────────────────────────────────────────────────────────────────────
+  epic-7: backlog
+  7-1-replace-streaming-with-json-and-progress-ui: backlog
+  7-2-preserve-streaming-for-full-context-refinements: backlog
+  epic-7-retrospective: optional
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # EPIC 8 — App Analysis for Suggestions (OPTIONAL ⚪)
+  # Priority: Optional | FRs: FR11 | Depends on: EP-02, EP-02 (Story 2.6)
+  # ⚠️ Adds an extra LLM call — only implement if suggestion quality is a recurring issue
+  # ─────────────────────────────────────────────────────────────────────────────
+  epic-8: backlog
+  8-1-implement-app-analysis-pre-step-for-suggestions: backlog
+  8-2-pass-app-analysis-to-suggestion-prompt-builder: backlog
+  epic-8-retrospective: optional

@@ -9,7 +9,11 @@
         "build": "tsc -b --noCheck && vite build",
         "lint": "eslint .",
         "optimize": "vite optimize",
-        "preview": "vite preview"
+        "preview": "vite preview",
+        "tools:---------------------------------------------": "",
+        "tools:bmad:status": "pnpm dlx bmad-method status",
+        "tools:bmad:update": "pnpm dlx bmad-method install",
+        "tools:bmad:viewer": "pnpm dlx bmad-viewer"
     },
     "dependencies": {
         "@github/spark": ">=0.43.1 <1",

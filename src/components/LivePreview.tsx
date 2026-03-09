@@ -1,8 +1,51 @@
-import { useEffect, useRef, useState, useCallback } from 'react'
-import { Card } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
+import { Component, useEffect, useRef, useState, useCallback } from 'react'
+import type { ComponentType, ReactNode } from 'react'
+import * as React from 'react'
+import * as AllIcons from '@phosphor-icons/react'
 import { ArrowClockwise, Warning, CheckCircle } from '@phosphor-icons/react'
+import { toast } from 'sonner'
+import { cn } from '@/lib/utils'
+
+// shadcn/ui — namespace imports make every named export available as a preview global
+import * as UIAccordion    from '@/components/ui/accordion'
+import * as UIAlert        from '@/components/ui/alert'
+import * as UIAlertDialog  from '@/components/ui/alert-dialog'
+import * as UIAvatar       from '@/components/ui/avatar'
+import * as UIBadge        from '@/components/ui/badge'
+import * as UIButton       from '@/components/ui/button'
+import * as UICard         from '@/components/ui/card'
+import * as UICheckbox     from '@/components/ui/checkbox'
+import * as UICollapsible  from '@/components/ui/collapsible'
+import * as UIContextMenu  from '@/components/ui/context-menu'
+import * as UIDialog       from '@/components/ui/dialog'
+import * as UIDrawer       from '@/components/ui/drawer'
+import * as UIDropdownMenu from '@/components/ui/dropdown-menu'
+import * as UIHoverCard    from '@/components/ui/hover-card'
+import * as UIInput        from '@/components/ui/input'
+import * as UILabel        from '@/components/ui/label'
+import * as UIPopover      from '@/components/ui/popover'
+import * as UIProgress     from '@/components/ui/progress'
+import * as UIRadioGroup   from '@/components/ui/radio-group'
+import * as UIScrollArea   from '@/components/ui/scroll-area'
+import * as UISelect       from '@/components/ui/select'
+import * as UISeparator    from '@/components/ui/separator'
+import * as UISheet        from '@/components/ui/sheet'
+import * as UISkeleton     from '@/components/ui/skeleton'
+import * as UISlider       from '@/components/ui/slider'
+import * as UISonner       from '@/components/ui/sonner'
+import * as UISwitch       from '@/components/ui/switch'
+import * as UITable        from '@/components/ui/table'
+import * as UITabs         from '@/components/ui/tabs'
+import * as UITextarea     from '@/components/ui/textarea'
+import * as UIToggle       from '@/components/ui/toggle'
+import * as UIToggleGroup  from '@/components/ui/toggle-group'
+import * as UITooltip      from '@/components/ui/tooltip'
+
+// LivePreview's own UI
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
+import { Label } from '@/components/ui/label'
 import type { GeneratedFile } from '@/types'
 import * as esbuild from 'esbuild-wasm/esm/browser.min.js'
 
@@ -22,54 +65,260 @@ function getEsbuild(): Promise<void> {
   return window.__esbuildReady__!
 }
 
-// Compile TSX source to plain JS using esbuild-wasm
-async function compileTSX(source: string): Promise<string> {
+// Resolve a virtual-FS relative path (e.g. "./PriorityBadge" from "src/App.tsx")
+function resolveVirtualPath(importer: string, importee: string): string {
+  if (!importee.startsWith('.')) return importee
+  const dir = importer.split('/').slice(0, -1).join('/')
+  const parts = `${dir}/${importee}`.split('/')
+  const out: string[] = []
+  for (const p of parts) {
+    if (p === '..') out.pop()
+    else if (p !== '.') out.push(p)
+  }
+  return out.join('/')
+}
+
+// Enrich a build error with source context lines for easier debugging
+function enrichBuildError(
+  text: string,
+  source: string,
+  line: number,
+): Error {
+  const srcLines = source.split('\n')
+  const from = Math.max(0, line - 3)
+  const to   = Math.min(srcLines.length, line + 2)
+  const snippet = srcLines
+    .slice(from, to)
+    .map((l, i) => `${String(from + i + 1).padStart(3)}: ${l}`)
+    .join('\n')
+  const preamble = srcLines
+    .slice(0, Math.min(30, from))
+    .map((l, i) => `${String(i + 1).padStart(3)}: ${l}`)
+    .join('\n')
+  const ps = preamble ? `\n\nSource preamble (lines 1-${Math.min(30, from)}):\n${preamble}` : ''
+  return new Error(`Transform failed: ${text}\n\nSource context:\n${snippet}${ps}`)
+}
+
+// Bundle the LLM's code via esbuild.build() with a virtual-filesystem plugin.
+// Import statements are resolved against SPARK_MODULES so shadcn/ui, React, etc.
+// are provided from the host app — no network fetches, no duplicate React instances.
+async function compileBundle(
+  appCode: string,
+  componentFiles: Array<{ path: string; code: string }>,
+): Promise<string> {
   await getEsbuild()
+
+  const ENTRY = '__spark_entry__.tsx'
+  const virtualFiles = new Map<string, string>([[ENTRY, appCode]])
+  for (const f of componentFiles) {
+    virtualFiles.set(f.path, f.code)
+    virtualFiles.set(f.path.replace(/\.[^.]+$/, ''), f.code) // also without extension
+  }
+
   try {
-    const result = await esbuild.transform(source, {
-      loader: 'tsx',
+    const result = await esbuild.build({
+      entryPoints: [ENTRY],
+      bundle: true,
+      write: false,
+      sourcemap: 'inline',
+      sourcesContent: true,
+      logLevel: 'silent',
+      logLimit: 0,
+      format: 'iife',
+      globalName: '__sparkApp__',
       jsx: 'transform',
       jsxFactory: 'React.createElement',
       jsxFragment: 'React.Fragment',
       target: 'es2020',
-      format: 'esm',
+      resolveExtensions: ['.tsx', '.ts', '.jsx', '.js', '.css', '.json'],
+      define: { 'process.env.NODE_ENV': '"development"' },
+      plugins: [{
+        name: 'spark-resolver',
+        setup(build) {
+          // ── All import resolution goes through here ──────────────────
+          build.onResolve({ filter: /.*/ }, args => {
+            const raw = resolveVirtualPath(args.importer, args.path)
+            // Try virtual file (with/without ext, with index)
+            for (const c of [
+              raw,
+              raw.replace(/\.[^.]+$/, ''),
+              `${raw}.tsx`,
+              `${raw}.ts`,
+              `${raw}.jsx`,
+              `${raw}.js`,
+              `${raw}/index.tsx`,
+              `${raw}/index.ts`,
+              `${raw}/index.jsx`,
+              `${raw}/index.js`,
+            ]) {
+              if (virtualFiles.has(c)) return { path: c, namespace: 'virtual' }
+            }
+            // Known external — served from SPARK_MODULES registry
+            if (window.__sparkModules__?.[raw] !== undefined)
+              return { path: raw, namespace: 'spark-ext' }
+            // Fuzzy match: try any registry key that ends with the same component slug
+            const slug = raw.split('/').pop() ?? ''
+            const fuzzy = Object.keys(window.__sparkModules__ ?? {}).find(
+              k => k.split('/').pop() === slug
+            )
+            if (fuzzy) return { path: fuzzy, namespace: 'spark-ext' }
+            // Unknown CSS imports are ignored; everything else should fail loudly.
+            if (/\.css(?:\?.*)?$/.test(raw)) return { path: raw, namespace: 'spark-empty' }
+            return { path: raw, namespace: 'spark-missing' }
+          })
+          build.onLoad({ filter: /.*/, namespace: 'virtual' }, args => ({
+            contents: virtualFiles.get(args.path) ?? '',
+            loader: 'tsx',
+          }))
+          build.onLoad({ filter: /.*/, namespace: 'spark-ext' }, args => ({
+            contents: `module.exports = window.__sparkModules__[${JSON.stringify(args.path)}] ?? {}`,
+            loader: 'js',
+          }))
+          build.onLoad({ filter: /.*/, namespace: 'spark-empty' }, () => ({
+            contents: 'module.exports = {}',
+            loader: 'js',
+          }))
+          build.onLoad({ filter: /.*/, namespace: 'spark-missing' }, args => ({
+            contents: `throw new Error(${JSON.stringify('Unresolved import:')} + ' ' + ${JSON.stringify(args.path)})`,
+            loader: 'js',
+          }))
+        },
+      }],
     })
-    return result.code
+    return result.outputFiles![0].text
   } catch (err: unknown) {
-    // Enrich error with the source lines around the failure so it's diagnosable
-    const msg = err instanceof Error ? err.message : String(err)
-    const loc = msg.match(/<stdin>:(\d+):(\d+)/)
-    if (loc) {
-      const ln = parseInt(loc[1])
-      const srcLines = source.split('\n')
-      // Lines around the error
-      const from = Math.max(0, ln - 3)
-      const to   = Math.min(srcLines.length, ln + 2)
-      const snippet = srcLines
-        .slice(from, to)
-        .map((l, i) => `${String(from + i + 1).padStart(3)}: ${l}`)
-        .join('\n')
-      // Also include the first 30 lines so brace-imbalance root causes are visible
-      const preamble = srcLines
-        .slice(0, Math.min(30, from))
-        .map((l, i) => `${String(i + 1).padStart(3)}: ${l}`)
-        .join('\n')
-      const preambleSection = preamble ? `\n\nSource preamble (lines 1-${Math.min(30, from)}):\n${preamble}` : ''
-      throw new Error(`${msg}\n\nSource context:\n${snippet}${preambleSection}`)
+    const errors = (err as { errors?: Array<{ text: string; location?: { line: number; file: string } }> }).errors
+    if (errors?.length) {
+      const e = errors[0]
+      const src = e.location?.file === ENTRY
+        ? appCode
+        : (componentFiles.find(f => f.path === e.location?.file)?.code ?? appCode)
+      throw enrichBuildError(e.text, src, e.location?.line ?? 1)
     }
     throw err
   }
 }
 
+// ── useKV: localStorage-backed state hook (same API as spark's useKV) ─────────
+function useKV<T>(key: string, defaultValue: T): [T, (v: T | ((prev: T) => T)) => void, () => void] {
+  const storageKey = `spark_preview_kv_${key}`
+  const [value, setValue] = React.useState<T>(() => {
+    try {
+      const s = localStorage.getItem(storageKey)
+      return s !== null ? (JSON.parse(s) as T) : defaultValue
+    } catch { return defaultValue }
+  })
+  const set = React.useCallback((v: T | ((prev: T) => T)) =>
+    setValue(cur => {
+      const next = typeof v === 'function' ? (v as (prev: T) => T)(cur) : v
+      try { localStorage.setItem(storageKey, JSON.stringify(next)) } catch {}
+      return next
+    }),
+    [storageKey])
+  const del = React.useCallback(() => {
+    try { localStorage.removeItem(storageKey) } catch {}
+    setValue(defaultValue) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [storageKey])
+  return [value, set, del]
+}
+
+// ── SPARK_MODULES: the import registry served to the LLM's bundled code ────────
+// Maps every import path the LLM might write to the real pre-loaded object.
+// esbuild's spark-ext plugin resolves imports to `window.__sparkModules__['path']`.
+declare global { interface Window { __sparkModules__?: Record<string, unknown> } }
+const SPARK_MODULES: Record<string, unknown> = {
+  // Core
+  'react':                        React,
+  'react/jsx-runtime':            React,
+  'react-dom':                    { createRoot: () => ({ render: () => {} }) },
+  'react-dom/client':             { createRoot: () => ({ render: () => {} }) },
+  'sonner':                       { toast, Toaster: UISonner.Toaster },
+  '@phosphor-icons/react':        AllIcons,
+  // Utilities
+  '@/lib/utils':                  { cn, clsx: cn },
+  '@/hooks/useKV':                { useKV },
+  '@/hooks/use-kv':               { useKV },
+  '@/lib/useKV':                  { useKV },
+  '@/lib/use-kv':                 { useKV },
+  // shadcn/ui
+  '@/components/ui/accordion':    UIAccordion,
+  '@/components/ui/alert':        UIAlert,
+  '@/components/ui/alert-dialog': UIAlertDialog,
+  '@/components/ui/avatar':       UIAvatar,
+  '@/components/ui/badge':        UIBadge,
+  '@/components/ui/button':       UIButton,
+  '@/components/ui/card':         UICard,
+  '@/components/ui/checkbox':     UICheckbox,
+  '@/components/ui/collapsible':  UICollapsible,
+  '@/components/ui/context-menu': UIContextMenu,
+  '@/components/ui/dialog':       UIDialog,
+  '@/components/ui/drawer':       UIDrawer,
+  '@/components/ui/dropdown-menu':UIDropdownMenu,
+  '@/components/ui/hover-card':   UIHoverCard,
+  '@/components/ui/input':        UIInput,
+  '@/components/ui/label':        UILabel,
+  '@/components/ui/popover':      UIPopover,
+  '@/components/ui/progress':     UIProgress,
+  '@/components/ui/radio-group':  UIRadioGroup,
+  '@/components/ui/scroll-area':  UIScrollArea,
+  '@/components/ui/select':       UISelect,
+  '@/components/ui/separator':    UISeparator,
+  '@/components/ui/sheet':        UISheet,
+  '@/components/ui/skeleton':     UISkeleton,
+  '@/components/ui/slider':       UISlider,
+  '@/components/ui/sonner':       UISonner,
+  '@/components/ui/switch':       UISwitch,
+  '@/components/ui/table':        UITable,
+  '@/components/ui/tabs':         UITabs,
+  '@/components/ui/textarea':     UITextarea,
+  '@/components/ui/toggle':       UIToggle,
+  '@/components/ui/toggle-group': UIToggleGroup,
+  '@/components/ui/tooltip':      UITooltip,
+}
+// Expose on window so the esbuild plugin's `window.__sparkModules__[path]` lookups work.
+window.__sparkModules__ = SPARK_MODULES
+
+// ── Execute the IIFE bundle output; returns the default-exported component ─────
+function executeIIFE(iife: string): ComponentType | null {
+  // esbuild IIFE: `var __sparkApp__ = (() => { ... })();`
+  // `var` in a `new Function()` body is scoped to that function, so the return works.
+  // eslint-disable-next-line no-new-func
+  const factory = new Function(`${iife}\nreturn typeof __sparkApp__ !== 'undefined' ? __sparkApp__ : null;`)
+  const mod = factory() as Record<string, unknown> | null
+  return (mod?.default as ComponentType) ?? null
+}
+
+// ── Catches runtime errors thrown by the rendered component ───────────────────
+interface EBState { error: string | null }
+class PreviewErrorBoundary extends Component<{ children: ReactNode }, EBState> {
+  state: EBState = { error: null }
+  static getDerivedStateFromError(e: Error): EBState { return { error: e.message } }
+  componentDidCatch(e: Error) { console.error('Preview runtime error:', e) }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="p-4 m-4 bg-destructive/10 border border-destructive/20 rounded-lg font-mono text-sm text-destructive whitespace-pre-wrap">
+          <strong className="block mb-2">Runtime Error</strong>
+          {this.state.error}
+        </div>
+      )
+    }
+    return this.props.children as React.ReactElement
+  }
+}
+
 export function LivePreview({ files }: LivePreviewProps) {
-  const iframeRef = useRef<HTMLIFrameElement>(null)
   const [previewStatus, setPreviewStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState<string>('')
+  const [UserComponent, setUserComponent] = useState<ComponentType | null>(null)
+  const [componentKey, setComponentKey] = useState(0)
+  const [preprocessEnabled, setPreprocessEnabled] = useState(true)
+  const styleElRef = useRef<HTMLStyleElement | null>(null)
 
   const generatePreview = useCallback(async () => {
-    if (!iframeRef.current) return
     setPreviewStatus('loading')
     setErrorMessage('')
+    setUserComponent(null)
 
     try {
       const appFile = files.find(f => f.path.includes('App.tsx') || f.path.endsWith('App.tsx'))
@@ -89,69 +338,18 @@ export function LivePreview({ files }: LivePreviewProps) {
         return
       }
 
-      const styleContent = cssFiles.map(f => f.content).join('\n')
-
-      // Strip import/export statements before compiling.
-      //
-      // Two-pass strategy:
-      //   Pass 1 (regex): removes all syntactically valid imports (single & multi-line).
-      //     Key insight: import bodies never contain quote characters, so [^'"]* safely
-      //     crosses line boundaries without mis-matching into the component body.
-      //   Pass 2 (state machine): removes any remaining `import` lines that pass 1 missed
-      //     (malformed imports where `from 'module'` is garbled by the LLM).
-      const stripImports = (code: string): string => {
-        // ── Pass 1: valid import statements ──────────────────────────────
-        let result = code
-          // import … from 'module'  (all forms, single-line & multi-line)
-          .replace(/^import\b[^'"]*from\s+['"][^'"]*['"]\s*;?\s*\n?/gms, '')
-          // import 'side-effect'
-          .replace(/^import\s+['"][^'"]*['"]\s*;?\s*\n?/gm, '')
-
-        // ── Pass 2: broken import lines that pass 1 couldn't match ───────
-        // After pass 1, any remaining `import` line must be broken/malformed.
-        // We also need to discard:
-        //   - continuation lines of multi-line broken imports (indented, or just identifiers)
-        //   - stray `} from 'module'` / `from 'module'` remnants left by partial matching
-        const isImportLine = (l: string) => /^import\b/.test(l.trimStart())
-        const isStrayFrom  = (l: string) =>
-          /^(?:\}\s*)?from\s+['"][^'"]*['"]\s*;?\s*$/.test(l.trimStart())
-
-        const lines = result.split('\n')
-        const out: string[] = []
-        let inBrokenImport = false
-
-        for (const line of lines) {
-          if (inBrokenImport) {
-            // Continuation: empty line, indented line, closing bracket, or stray `from`
-            const isContinuation =
-              line.length === 0 ||
-              /^[ \t]/.test(line) ||
-              /^[}\])]/.test(line.trimStart()) ||
-              isStrayFrom(line)
-            if (isContinuation) continue
-
-            // Non-continuation — check before pushing
-            if (isImportLine(line)) continue // another broken import, stay discarding
-            inBrokenImport = false
-            out.push(line)
-          } else {
-            if (isImportLine(line)) { inBrokenImport = true; continue }
-            if (isStrayFrom(line))  continue // stray remnant outside any import block
-            out.push(line)
-          }
+      // Inject custom CSS scoped to the preview container only.
+      // @scope prevents any rule — including `*`, `body`, `:root` resets — from
+      // leaking into the rest of the app because those elements are never
+      // descendants of `.spark-preview-scope`.
+      const css = cssFiles.map(f => f.content).join('\n')
+      if (css) {
+        if (!styleElRef.current) {
+          styleElRef.current = document.createElement('style')
+          styleElRef.current.setAttribute('data-spark-preview', 'true')
+          document.head.appendChild(styleElRef.current)
         }
-        result = out.join('\n')
-
-        // ── Pass 3: export transformations ───────────────────────────────
-        return result
-          // export default X  →  __default__ = X
-          .replace(/^export\s+default\s+/gm, '__default__ = ')
-          // export function/class/const/let/var  →  strip export keyword
-          .replace(/^export\s+(function|class|const|let|var)\s+/gm, '$1 ')
-          // export { Foo, Bar } or export type { Foo } (with optional from '...')
-          .replace(/^export\s+(?:type\s*)?\{[^}]*\}\s*(?:from\s+['"][^'"]*['"]\s*)?;?\s*\n?/gms, '')
-          // export * from '...' and export * as ns from '...'
-          .replace(/^export\s+\*\s*(?:as\s+\w+\s+)?from\s+['"][^'"]*['"]\s*;?\s*\n?/gm, '')
+        styleElRef.current.textContent = `@scope (.spark-preview-scope) {\n${css}\n}`
       }
 
       // Fix LLM-generated malformed object type definitions that are missing the opening brace.
@@ -243,23 +441,56 @@ export function LivePreview({ files }: LivePreviewProps) {
           '("$1");  $2'
         )
 
+      // Fix LLM-generated code where the comparison operator (`=== `) was dropped
+      // between an identifier and a string literal, e.g.:
+      //   `filterPriority "All"`  →  `filterPriority === "All"`
+      // In valid JS/TS an identifier immediately followed by a string literal is
+      // *always* a syntax error — there is no legitimate case for it.
+      // JS keywords that are validly followed by a string (return, import, from,
+      // throw, case …) are explicitly excluded.
+      const fixMissingComparisonOperator = (code: string): string => {
+        const keywords = new Set([
+          'return','import','export','from','throw','typeof','instanceof',
+          'void','delete','new','await','yield','case','in','of','extends',
+        ])
+        return code.replace(
+          /\b([a-zA-Z_$]\w*)\s+(["'])/g,
+          (match, ident, quote) => keywords.has(ident) ? match : `${ident} === ${quote}`,
+        )
+      }
+
       // Fix LLM code where a `[` or `(` opened on one line (e.g. array default
       // value in a hook call) was never closed, causing a later `const`/`let`/`var`
-      // at statement level to appear inside the unclosed expression.
-      // Tracks bracket depth (only `[` and `(` — not `{` which wraps function bodies)
-      // and inserts the reverse-ordered closers + `;` before the unexpected statement.
+      // at the same statement level to appear inside the unclosed expression.
+      //
+      // Heuristic: a bracket opened on a line with indentation I needs closing if a
+      // `const`/`let`/`var` appears at indentation ≤ I — meaning we've returned to
+      // the same or outer scope without having closed the bracket.
+      //
+      // This is more robust than tracking brace-depth because LLM code often has
+      // mismatched `{`/`}` elsewhere in the file (e.g. in utility functions), which
+      // would throw off any depth counter.
+      //
+      // The `.filter((todo) => {` callback case is safe: the `(` is opened at
+      // indent N, while `const` inside the callback body is at indent N+2 (or more),
+      // so `e.indent (N) >= currentIndent (N+2)` is false → no spurious closer.
       const fixUnclosedBracketsBeforeStatement = (code: string): string => {
         const lines = code.split('\n')
         const out: string[] = []
-        const stack: Array<'(' | '['> = []
+        // Each entry: bracket type + indentation of the line where it was opened.
+        const stack: Array<{ b: '(' | '['; indent: number }> = []
 
         for (const line of lines) {
           const trimmed = line.trimStart()
+          const currentIndent = line.length - trimmed.length
 
-          if (stack.length > 0 && /^(?:const|let|var|function|class)\b/.test(trimmed)) {
-            const closers = [...stack].reverse().map(b => b === '(' ? ')' : ']').join('') + ';'
-            out.push('  ' + closers)
-            stack.length = 0
+          // Candidates: brackets whose opening line sits at the same or outer indent.
+          const candidates = stack.filter(e => e.indent >= currentIndent)
+          if (candidates.length > 0 && /^(?:const|let|var|function|class)\b/.test(trimmed)) {
+            const closers = [...candidates].reverse().map(e => e.b === '(' ? ')' : ']').join('') + ';'
+            out.push((line.match(/^(\s*)/)?.[1] ?? '') + closers)
+            const closeSet = new Set(candidates)
+            stack.splice(0, stack.length, ...stack.filter(e => !closeSet.has(e)))
           }
 
           // Scan the line for bracket changes, honoring strings and line comments
@@ -275,7 +506,7 @@ export function LivePreview({ files }: LivePreviewProps) {
             } else if (c === '/' && line[i + 1] === '/') {
               break // rest of line is a comment
             } else if (c === '(' || c === '[') {
-              stack.push(c as '(' | '[')
+              stack.push({ b: c as '(' | '[', indent: currentIndent })
             } else if (c === ')' || c === ']') {
               if (stack.length > 0) stack.pop()
             }
@@ -295,58 +526,71 @@ export function LivePreview({ files }: LivePreviewProps) {
       const fixPrematureCallbackClose = (code: string): string =>
         code.replace(/(=>[ \t]*\{)\n([ \t]*\);\n)/g, '$1\n')
 
-      const preprocess = (code: string) =>
+      // Fix LLM-generated import statements where the space and/or opening quote
+      // between `from` and the module path were dropped, e.g.:
+      //   `import React from"react"`    → `import React from "react"`   (missing space)
+      //   `import React fromreact"`     → `import React from "react"`   (missing space + opening quote)
+      //   `import React from'react'`    → `import React from 'react'`   (same, single-quote)
+      const fixMergedImports = (code: string): string => {
+        // Case 1: `from"` or `from'` — only the space is missing.
+        let result = code.replace(/\bfrom(["'])/g, 'from $1')
+        // Case 2: `frommodule"` — both the space and the opening quote are missing.
+        result = result.replace(
+          /\bfrom([a-zA-Z@][a-zA-Z0-9/_\-.@]*)(["'])/g,
+          (_, mod, q) => `from ${q}${mod}${q}`,
+        )
+        // Case 3: `import Foo }` — missing opening `{` in named import, e.g.:
+        //   `import Input } from '...'`  →  `import { Input } from '...'`
+        result = result.replace(
+          /^(import\s+)([A-Za-z_$][\w$,\s]*})/gm,
+          (_, prefix, body) => {
+            const trimmed = body.trim()
+            return trimmed.includes('}') && !trimmed.includes('{')
+              ? `${prefix}{ ${trimmed}`
+              : `${prefix}${body}`
+          },
+        )
+        // Case 4: `import { } from '...'` — empty named import, remove the line entirely.
+        result = result.replace(/^import\s*\{\s*\}\s*from\s*['"][^'"]*['"]\s*;?\n?/gm, '')
+        return result
+      }
+
+      // Syntax-only fixers — imports are NOT stripped; esbuild resolves them via SPARK_MODULES.
+      const applyFixes = (code: string) =>
         fixMergedJSXProps(
           fixMergedGenericCall(
             fixMergedDestructuring(
               fixUnclosedBracketsBeforeStatement(
                 fixPrematureCallbackClose(
-                  fixStringMergedWithComment(
-                    fixMalformedTypes(fixMergedComments(stripImports(code)))))))))
+                  fixMissingComparisonOperator(
+                    fixStringMergedWithComment(
+                      fixMalformedTypes(fixMergedComments(fixMergedImports(code))))))))))
+      // If auto-fix is disabled, pass code through unchanged.
+      const preprocess = (code: string) => preprocessEnabled ? applyFixes(code) : code
 
-      const compiledComponents = await Promise.all(
-        componentFiles.map(f => compileTSX(preprocess(f.content)))
+      const bundle = await compileBundle(
+        preprocess(appFile.content),
+        componentFiles.map(f => ({ path: f.path, code: preprocess(f.content) })),
       )
-      const compiledApp = await compileTSX(preprocess(appFile.content))
-
-      const previewHTML = buildPreviewHTML(styleContent, compiledComponents, compiledApp)
-
-      const blob = new Blob([previewHTML], { type: 'text/html' })
-      const url = URL.createObjectURL(blob)
-      iframeRef.current.src = url
-      setTimeout(() => URL.revokeObjectURL(url), 2000)
+      const Component = executeIIFE(bundle)
+      if (!Component) {
+        setPreviewStatus('error')
+        setErrorMessage('No default export found in App.tsx')
+        return
+      }
+      setUserComponent(() => Component)
+      setComponentKey(k => k + 1)
+      setPreviewStatus('ready')
 
     } catch (error) {
       setPreviewStatus('error')
       setErrorMessage(error instanceof Error ? error.message : 'Compilation failed')
       console.error('Preview generation error:', error)
     }
-  }, [files])
+  }, [files, preprocessEnabled])
 
-  const refreshPreview = () => {
-    if (iframeRef.current) {
-      iframeRef.current.src = 'about:blank'
-      setTimeout(() => generatePreview(), 50)
-    }
-  }
-
-  useEffect(() => {
-    const handleMessage = (event: MessageEvent) => {
-      if (event.data.type === 'preview-ready') setPreviewStatus('ready')
-      else if (event.data.type === 'preview-error') {
-        setPreviewStatus('error')
-        setErrorMessage(event.data.error || 'Unknown error occurred')
-      }
-    }
-    window.addEventListener('message', handleMessage)
-    const timeoutId = setTimeout(() => {
-      if (previewStatus === 'loading') setPreviewStatus('ready')
-    }, 5000)
-    return () => {
-      window.removeEventListener('message', handleMessage)
-      clearTimeout(timeoutId)
-    }
-  }, [previewStatus])
+  // Clean up injected CSS on unmount
+  useEffect(() => () => { styleElRef.current?.remove(); styleElRef.current = null }, [])
 
   useEffect(() => { generatePreview() }, [generatePreview])
 
@@ -376,14 +620,26 @@ export function LivePreview({ files }: LivePreviewProps) {
             </Badge>
           )}
         </div>
-        <Button size="sm" variant="ghost" onClick={refreshPreview} className="gap-2">
-          <ArrowClockwise size={16} weight="bold" />
-          Refresh
-        </Button>
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5">
+            <Switch
+              id="preprocess-toggle"
+              checked={preprocessEnabled}
+              onCheckedChange={setPreprocessEnabled}
+            />
+            <Label htmlFor="preprocess-toggle" className="text-xs text-muted-foreground cursor-pointer">
+              Auto-fix
+            </Label>
+          </div>
+          <Button size="sm" variant="ghost" onClick={generatePreview} className="gap-2">
+            <ArrowClockwise size={16} weight="bold" />
+            Refresh
+          </Button>
+        </div>
       </div>
 
       {previewStatus === 'error' && errorMessage && (
-        <div className="p-4 m-4 bg-destructive/10 border border-destructive/20 rounded-lg">
+        <div className="p-4 m-4 bg-destructive/10 border border-destructure/20 rounded-lg">
           <div className="flex items-start gap-3">
             <Warning size={20} weight="fill" className="text-destructive mt-0.5" />
             <div className="flex-1">
@@ -394,13 +650,12 @@ export function LivePreview({ files }: LivePreviewProps) {
         </div>
       )}
 
-      <div className="flex-1 relative bg-white">
-        <iframe
-          ref={iframeRef}
-          className="w-full h-full border-0"
-          sandbox="allow-scripts allow-same-origin"
-          title="Live Preview"
-        />
+      <div className="spark-preview-scope flex-1 relative bg-background overflow-auto p-4">
+        {UserComponent && (
+          <PreviewErrorBoundary key={componentKey}>
+            <UserComponent />
+          </PreviewErrorBoundary>
+        )}
       </div>
     </div>
   )

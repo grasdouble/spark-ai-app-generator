@@ -8,7 +8,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal, DownloadSimple, Key, PaperPlaneTilt, Check as CheckIcon } from '@phosphor-icons/react'
+import { Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal, DownloadSimple, Key, PaperPlaneTilt, Check as CheckIcon, Plus } from '@phosphor-icons/react'
 import { useLocalStorage } from '@/hooks/use-local-storage'
 import { toast } from 'sonner'
 import type { Generation, Suggestion, GitHubUser } from '@/types'
@@ -451,6 +451,23 @@ CRITICAL RULES:
 - NO external APIs or CDN links
 - DO NOT import any icon libraries - use text/emoji for visual elements
 
+⚠️ CRITICAL: IMPORT SYNTAX ⚠️
+
+IMPORT statements MUST have correct brace syntax:
+  ❌ WRONG: import Input } from '@/components/ui/input'
+  ❌ WRONG: import Button, Card } from '@/components/ui/button'
+  ❌ WRONG: import { } from '@/components/ui/card'
+  ❌ WRONG: import Badge } from '@/components/ui/badge'
+  ❌ WRONG: import React, { useState } fromreact"
+  ❌ WRONG: import { Input } from'@/components/ui/input'
+  ✅ CORRECT: import { Input } from '@/components/ui/input'
+  ✅ CORRECT: import { Button } from '@/components/ui/button'
+  ✅ CORRECT: import React, { useState, useEffect } from 'react'
+
+NEVER emit an empty named import like \`import { } from '...'\`.
+ALWAYS include the opening \`{\` when importing named exports.
+ALWAYS include a space before the module path: \`from 'module'\` not \`from'module'\`.
+
 ⚠️ CRITICAL: TYPESCRIPT EVENT HANDLER SYNTAX ⚠️
 
 Event parameters MUST use COLON (:) syntax, NOT angle brackets (<>):
@@ -647,6 +664,23 @@ CRITICAL RULES:
 - Return ONLY the files you're modifying
 - Maintain existing functionality while adding the improvement
 - DO NOT import any icon libraries - use text/emoji for visual elements
+
+⚠️ CRITICAL: IMPORT SYNTAX ⚠️
+
+IMPORT statements MUST have correct brace syntax:
+  ❌ WRONG: import Input } from '@/components/ui/input'
+  ❌ WRONG: import Button, Card } from '@/components/ui/button'
+  ❌ WRONG: import { } from '@/components/ui/card'
+  ❌ WRONG: import Badge } from '@/components/ui/badge'
+  ❌ WRONG: import React, { useState } fromreact"
+  ❌ WRONG: import { Input } from'@/components/ui/input'
+  ✅ CORRECT: import { Input } from '@/components/ui/input'
+  ✅ CORRECT: import { Button } from '@/components/ui/button'
+  ✅ CORRECT: import React, { useState, useEffect } from 'react'
+
+NEVER emit an empty named import like \`import { } from '...'\`.
+ALWAYS include the opening \`{\` when importing named exports.
+ALWAYS include a space before the module path: \`from 'module'\` not \`from'module'\`.
 
 ⚠️ CRITICAL: TYPESCRIPT EVENT HANDLER SYNTAX ⚠️
 
@@ -887,6 +921,14 @@ Only include the files you modified.`
     ))
   }
 
+  const handleNewProject = () => {
+    setCurrentGeneration(null)
+    setPrompt('')
+    setSuggestions([])
+    setSelectedFile(null)
+    setRefinementInput('')
+  }
+
   const handleContinueGeneration = (generation: Generation) => {
     setCurrentGeneration(generation)
     setPrompt(generation.prompt)
@@ -986,6 +1028,18 @@ Only include the files you modified.`
             <h1 className="text-xl font-bold tracking-tight">Spark</h1>
           </div>
           <div className="flex items-center gap-3">
+            {currentGeneration && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleNewProject}
+                disabled={isGenerating}
+                className="gap-1.5"
+              >
+                <Plus size={15} weight="bold" />
+                New project
+              </Button>
+            )}
             <Avatar>
               <AvatarImage src={user.avatar_url} alt={user.login} />
               <AvatarFallback>{user.login[0].toUpperCase()}</AvatarFallback>

@@ -9,16 +9,13 @@ La CSP est un en-tête HTTP qui indique au navigateur quelles sources de contenu
 ```
 Content-Security-Policy:
   default-src 'none';
-  script-src  'self' https://cdn.tailwindcss.com https://esm.sh;
-  script-src-elem 'self' https://cdn.tailwindcss.com https://esm.sh;
-  style-src   'self' 'unsafe-inline' https://cdn.tailwindcss.com;
+  script-src  'self' 'wasm-unsafe-eval' 'unsafe-eval';
+  style-src   'self' 'unsafe-inline';
   connect-src 'self'
               https://api.github.com
-              https://models.github.ai
-              https://esm.sh;
+              https://models.github.ai;
   img-src     'self' data: https://avatars.githubusercontent.com;
   font-src    'self' data:;
-  frame-src   'self' blob:;
   worker-src  blob:;
   object-src  'none';
   base-uri    'self';
@@ -34,17 +31,18 @@ Content-Security-Policy:
 | Directive | Valeur | Raison |
 |---|---|---|
 | `default-src` | `'none'` | Tout est refusé par défaut — seules les directives explicites ouvrent des droits. |
-| `script-src` | `'self'` + CDNs | Autorise les scripts de l'app, Tailwind CDN et esm.sh (utilisé dans l'iframe de preview). |
-| `style-src` | `'self' 'unsafe-inline'` | `'unsafe-inline'` est requis pour Tailwind CDN qui injecte des styles. À remplacer par un nonce si possible. |
-| `connect-src` | GitHub APIs + esm.sh | Restreint les destinations des `fetch()` — empêche l'exfiltration du PAT vers un serveur tiers. |
+| `script-src` | `'self' 'wasm-unsafe-eval' 'unsafe-eval'` | `'wasm-unsafe-eval'` : requis par esbuild-wasm. `'unsafe-eval'` : requis par `new Function()` utilisé pour exécuter le code compilé de l'utilisateur directement dans le contexte React de l'app (plus d'iframe). |
+| `style-src` | `'self' 'unsafe-inline'` | `'unsafe-inline'` est requis pour l'injection de CSS personnalisé de l'utilisateur via `<style>` dans le `<head>`. |
+| `connect-src` | GitHub APIs | Restreint les destinations des `fetch()` — empêche l'exfiltration du PAT vers un serveur tiers. |
 | `img-src` | `'self' data: avatars.githubusercontent.com` | Autorise les avatars GitHub et les data URIs. |
-| `frame-src` | `'self' blob:` | Requis pour l'iframe de live preview (src = `blob:` URL). |
 | `worker-src` | `blob:` | esbuild-wasm tourne dans un Web Worker avec une blob URL. |
 | `object-src` | `'none'` | Bloque Flash et autres plugins — vecteurs XSS classiques. |
 | `base-uri` | `'self'` | Empêche une injection de `<base href>` qui redirigerait toutes les URLs. |
 | `form-action` | `'self'` | Empêche un formulaire injecté d'envoyer des données vers l'extérieur. |
 | `frame-ancestors` | `'none'` | Empêche le clickjacking (équivalent de `X-Frame-Options: DENY`). |
 | `upgrade-insecure-requests` | — | Force le rechargement des sous-ressources HTTP en HTTPS. |
+
+> **Note sur `'unsafe-eval'`** : Le preview injecte le code généré par le LLM via `new Function()` pour lui fournir les composants shadcn/ui et hooks React comme variables locales, sans iframe ni réseau. C'est le compromis choisi : `'unsafe-eval'` est nécessaire, mais le code exécuté reste contenu dans le contexte de l'app (pas d'accès réseau arbitraire grâce à `connect-src`). `frame-src` et `frame-ancestors` peuvent rester à `'none'` puisque l'iframe a été supprimée.
 
 ---
 
@@ -58,13 +56,11 @@ export default defineConfig({
     headers: {
       'Content-Security-Policy': [
         "default-src 'none'",
-        "script-src 'self' https://cdn.tailwindcss.com https://esm.sh",
-        "script-src-elem 'self' https://cdn.tailwindcss.com https://esm.sh",
-        "style-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com",
-        "connect-src 'self' https://api.github.com https://models.github.ai https://esm.sh",
+        "script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval'",
+        "style-src 'self' 'unsafe-inline'",
+        "connect-src 'self' https://api.github.com https://models.github.ai",
         "img-src 'self' data: https://avatars.githubusercontent.com",
         "font-src 'self' data:",
-        "frame-src 'self' blob:",
         "worker-src blob:",
         "object-src 'none'",
         "base-uri 'self'",
@@ -82,12 +78,11 @@ export default defineConfig({
 ```nginx
 add_header Content-Security-Policy "
   default-src 'none';
-  script-src 'self' https://cdn.tailwindcss.com https://esm.sh;
-  style-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com;
-  connect-src 'self' https://api.github.com https://models.github.ai https://esm.sh;
+  script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval';
+  style-src 'self' 'unsafe-inline';
+  connect-src 'self' https://api.github.com https://models.github.ai;
   img-src 'self' data: https://avatars.githubusercontent.com;
   font-src 'self' data:;
-  frame-src 'self' blob:;
   worker-src blob:;
   object-src 'none';
   base-uri 'self';
@@ -105,12 +100,11 @@ import helmet from 'helmet'
 app.use(helmet.contentSecurityPolicy({
   directives: {
     defaultSrc:      ["'none'"],
-    scriptSrc:       ["'self'", "https://cdn.tailwindcss.com", "https://esm.sh"],
-    styleSrc:        ["'self'", "'unsafe-inline'", "https://cdn.tailwindcss.com"],
-    connectSrc:      ["'self'", "https://api.github.com", "https://models.github.ai", "https://esm.sh"],
+    scriptSrc:       ["'self'", "'wasm-unsafe-eval'", "'unsafe-eval'"],
+    styleSrc:        ["'self'", "'unsafe-inline'"],
+    connectSrc:      ["'self'", "https://api.github.com", "https://models.github.ai"],
     imgSrc:          ["'self'", "data:", "https://avatars.githubusercontent.com"],
     fontSrc:         ["'self'", "data:"],
-    frameSrc:        ["'self'", "blob:"],
     workerSrc:       ["blob:"],
     objectSrc:       ["'none'"],
     baseUri:         ["'self'"],
