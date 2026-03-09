@@ -1,6 +1,6 @@
 # Story 2.6: Create useTemplateFiles and useSuggestionsEngine hooks
 
-Status: ready-for-dev
+Status: review
 
 ## Story
 
@@ -17,27 +17,27 @@ so that template loading and suggestion logic are each encapsulated and independ
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: Create `src/hooks/use-template-files.ts` (AC: #1)
-  - [ ] Create hook that calls `loadTemplateFiles()` on mount
-  - [ ] Expose `{ templateFiles: TemplateFile[], isLoadingTemplate: boolean, error: Error | null }`
-  - [ ] Handle loading and error states
-  - [ ] Show `toast.error` on failure (preserve existing behavior)
-- [ ] Task 2: Create `src/hooks/use-suggestions-engine.ts` (AC: #2, #3)
-  - [ ] Create hook with `generateSuggestions(generation: Generation): Promise<void>`
-  - [ ] Accept `callLLM` and `buildSuggestionPrompt` as parameters (or import directly)
-  - [ ] Move the 3s delay (`await new Promise(resolve => setTimeout(resolve, 3000))`) into the hook
-  - [ ] Move the fallback suggestions array into the hook
-  - [ ] Expose `{ suggestions: Suggestion[], generateSuggestions, isLoadingSuggestions: boolean }`
-  - [ ] Use `buildSuggestionPrompt` from `@/lib/prompt-builders`
-- [ ] Task 3: Update `App.tsx` to use both new hooks (AC: #4)
-  - [ ] Replace `templateFiles`, `isLoadingTemplate` state + effect with `useTemplateFiles()`
-  - [ ] Replace `suggestions`, `setSuggestions`, `generateSuggestions` with `useSuggestionsEngine({ callLLM })`
-  - [ ] Remove the `generateSuggestions` function from App.tsx
-  - [ ] Remove template loading effect from App.tsx
-- [ ] Task 4: Write unit tests for both hooks (AC: #1, #2, #3)
-  - [ ] `useTemplateFiles`: mock `loadTemplateFiles`, verify exposes correct state
-  - [ ] `useSuggestionsEngine`: mock callLLM, verify 3s delay, verify fallback on error
-  - [ ] `useSuggestionsEngine`: mock callLLM success, verify suggestions populated
+- [x] Task 1: Create `src/hooks/use-template-files.ts` (AC: #1)
+  - [x] Create hook that calls `loadTemplateFiles()` on mount
+  - [x] Expose `{ templateFiles: TemplateFile[], isLoadingTemplate: boolean, error: Error | null }`
+  - [x] Handle loading and error states
+  - [x] Show `toast.error` on failure (preserve existing behavior)
+- [x] Task 2: Create `src/hooks/use-suggestions-engine.ts` (AC: #2, #3)
+  - [x] Create hook with `generateSuggestions(generation: Generation): Promise<void>`
+  - [x] Accept `callLLM` and `buildSuggestionPrompt` as parameters (or import directly)
+  - [x] Move the 3s delay (`await new Promise(resolve => setTimeout(resolve, 3000))`) into the hook
+  - [x] Move the fallback suggestions array into the hook
+  - [x] Expose `{ suggestions: Suggestion[], generateSuggestions, isLoadingSuggestions: boolean }`
+  - [x] Use `buildSuggestionPrompt` from `@/lib/prompt-builders`
+- [x] Task 3: Update `App.tsx` to use both new hooks (AC: #4)
+  - [x] Replace `templateFiles`, `isLoadingTemplate` state + effect with `useTemplateFiles()`
+  - [x] Replace `suggestions`, `setSuggestions`, `generateSuggestions` with `useSuggestionsEngine({ callLLM })`
+  - [x] Remove the `generateSuggestions` function from App.tsx
+  - [x] Remove template loading effect from App.tsx
+- [x] Task 4: Write unit tests for both hooks (AC: #1, #2, #3)
+  - [x] `useTemplateFiles`: mock `loadTemplateFiles`, verify exposes correct state
+  - [x] `useSuggestionsEngine`: mock callLLM, verify 3s delay, verify fallback on error
+  - [x] `useSuggestionsEngine`: mock callLLM success, verify suggestions populated
 
 ## Dev Notes
 
@@ -140,6 +140,21 @@ github-copilot/claude-sonnet-4.6
 
 ### Completion Notes List
 
+**Implementation — 2026-03-10**
+- Task 1 (`useTemplateFiles`): Hook créé dans `src/hooks/use-template-files.ts`. Appelle `loadTemplateFiles()` via `useEffect`, expose `{ templateFiles, isLoadingTemplate, error }`. Toast.error sur échec.
+- Task 2 (`useSuggestionsEngine`): Hook créé dans `src/hooks/use-suggestions-engine.ts`. Accepte `{ callLLM }`, encapsule le délai 3s (`SUGGESTION_COOLDOWN_MS`), les suggestions de fallback et utilise `parseSuggestions()` de `response-parser.ts` (Story 2.7 Task 2). Expose `{ suggestions, setSuggestions, generateSuggestions, isLoadingSuggestions }`.
+- Task 3 (`App.tsx`): États `templateFiles`, `isLoadingTemplate` remplacés par `useTemplateFiles()`. États `suggestions`, `setSuggestions` et logique `generateSuggestions` remplacés par `useSuggestionsEngine({ callLLM })`. Constante orpheline `SUGGESTION_COOLDOWN_MS` supprimée.
+- Task 4 (tests): 14 tests pour `useTemplateFiles`, 21 tests pour `useSuggestionsEngine`. Fake timers vitest utilisés pour vérifier le délai 3s sans attendre en temps réel.
+
 ### File List
 
+- `src/hooks/use-template-files.ts` (nouveau)
+- `src/hooks/use-suggestions-engine.ts` (nouveau)
+- `src/hooks/use-generation-engine.ts` (modifié — `extractJSON` remplacé par `parseSuggestions`)
+- `src/App.tsx` (modifié — template loading effect + suggestion state supprimés, remplacés par hooks)
+- `src/hooks/__tests__/use-template-files.test.ts` (nouveau — 14 tests)
+- `src/hooks/__tests__/use-suggestions-engine.test.ts` (nouveau — 21 tests)
+
 ### Change Log
+
+2026-03-10 — Story 2.6 complète: useTemplateFiles + useSuggestionsEngine créés, App.tsx nettoyé, 35 nouveaux tests (113→148 total)

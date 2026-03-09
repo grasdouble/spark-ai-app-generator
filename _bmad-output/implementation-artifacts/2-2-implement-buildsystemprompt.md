@@ -1,6 +1,6 @@
 # Story 2.2: Implement buildSystemPrompt()
 
-Status: ready-for-dev
+Status: review
 
 ## Story
 
@@ -17,23 +17,23 @@ so that every LLM call shares a consistent system-level context without task-spe
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: Implement `buildSystemPrompt` function body (AC: #1, #2, #3, #4)
-  - [ ] Include role definition: "You are an expert React/TypeScript developer building Spark template apps"
-  - [ ] Include template contract: stack description (React + TypeScript + Vite + Tailwind CSS + shadcn/ui)
-  - [ ] Include allowed files: `src/App.tsx`, `src/index.css`, `src/components/*.tsx`
-  - [ ] Include forbidden files: `src/main.tsx`, `src/main.css`, `vite.config.ts`, `src/components/ui/*`
-  - [ ] Include allowed imports: react, sonner, @/components/ui/, @/lib/utils, @/hooks/, @github/spark/hooks
-  - [ ] Include `CODEGEN_RULES` and `JSX_RULES` shared constants from Story 2.1
-  - [ ] Include output format from `OUTPUT_FORMAT_RULES` (or parameter-driven)
-  - [ ] If `templateManifest` is provided: inject manifest string instead of hardcoded stack description
-  - [ ] Ensure NO task-specific content (no "generate an app", no "user request:", no refinement instructions)
-- [ ] Task 2: Write unit tests for `buildSystemPrompt` (AC: #1, #2, #3, #4)
-  - [ ] Test: result contains role definition string
-  - [ ] Test: result contains allowed imports list
-  - [ ] Test: result contains forbidden files list
-  - [ ] Test: result does NOT contain "user request" or task-specific language
-  - [ ] Test: with `templateManifest`, result contains manifest string
-  - [ ] Test: without `templateManifest`, result contains hardcoded stack description
+- [x] Task 1: Implement `buildSystemPrompt` function body (AC: #1, #2, #3, #4)
+  - [x] Include role definition: "You are an expert React/TypeScript developer building Spark template apps"
+  - [x] Include template contract: stack description (React + TypeScript + Vite + Tailwind CSS + shadcn/ui)
+  - [x] Include allowed files: `src/App.tsx`, `src/index.css`, `src/components/*.tsx`
+  - [x] Include forbidden files: `src/main.tsx`, `src/main.css`, `vite.config.ts`, `src/components/ui/*`
+  - [x] Include allowed imports: react, sonner, @/components/ui/, @/lib/utils, @/hooks/, @github/spark/hooks
+  - [x] Include `CODEGEN_RULES` and `JSX_RULES` shared constants from Story 2.1
+  - [x] Include output format from `OUTPUT_FORMAT_RULES` (or parameter-driven)
+  - [x] If `templateManifest` is provided: inject manifest string instead of hardcoded stack description
+  - [x] Ensure NO task-specific content (no "generate an app", no "user request:", no refinement instructions)
+- [x] Task 2: Write unit tests for `buildSystemPrompt` (AC: #1, #2, #3, #4)
+  - [x] Test: result contains role definition string
+  - [x] Test: result contains allowed imports list
+  - [x] Test: result contains forbidden files list
+  - [x] Test: result does NOT contain "user request" or task-specific language
+  - [x] Test: with `templateManifest`, result contains manifest string
+  - [x] Test: without `templateManifest`, result contains hardcoded stack description
 
 ## Dev Notes
 
@@ -123,6 +123,15 @@ github-copilot/claude-sonnet-4.6
 
 ### Completion Notes List
 
+- `buildSystemPrompt()` implemented: role definition, template contract (hardcoded or manifest-driven), CODEGEN_RULES, JSX_RULES, OUTPUT_FORMAT_RULES (conditional on outputFormat)
+- 11 unit tests created, all passing
+- Full regression: 69/69 tests pass
+
 ### File List
 
+- `src/lib/prompt-builders.ts` (modifié)
+- `src/lib/__tests__/prompt-builders-system.test.ts` (nouveau)
+
 ### Change Log
+
+- 2026-03-09 — Story 2.2 implemented: buildSystemPrompt() body with role, template contract, CODEGEN_RULES, JSX_RULES, OUTPUT_FORMAT_RULES

@@ -1,6 +1,6 @@
 # Story 2.3: Implement task prompt builders
 
-Status: ready-for-dev
+Status: review
 
 ## Story
 
@@ -17,34 +17,34 @@ so that each prompt contains only the minimal context needed for its specific ta
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: Implement `buildGeneratePrompt` (AC: #1)
-  - [ ] Include user request
-  - [ ] Include `coreFilesContext` if provided (current App.tsx + index.css contents for context)
-  - [ ] Include JSON output format instruction: `{ "files": [...] }`
-  - [ ] Do NOT repeat CODEGEN_RULES, JSX_RULES (those are in system prompt)
-  - [ ] Do NOT include available libraries (those are in system prompt)
-- [ ] Task 2: Implement `buildRefinePrompt` (AC: #2)
-  - [ ] Include original prompt for context
-  - [ ] Include refinement request
-  - [ ] Include current relevant files context (App.tsx, index.css, custom components)
-  - [ ] Specify: "Return ONLY the files you are modifying"
-  - [ ] Include JSON output format instruction: `{ "changes": [...] }`
-- [ ] Task 3: Implement `buildSuggestionPrompt` (AC: #3)
-  - [ ] Include original prompt for context
-  - [ ] Include file list (paths only, no content)
-  - [ ] Request exactly 3 suggestions
-  - [ ] Specify: `{ "suggestions": [{ "title": "...", "description": "..." }] }` format
-  - [ ] Do NOT include file contents
-- [ ] Task 4: Implement `buildReviewPrompt` (AC: #4)
-  - [ ] Include the code to review
-  - [ ] Include file path
-  - [ ] Include validation checklist (extracted from current `reviewCodeWithLLM` in `code-reviewer.ts`)
-  - [ ] Request JSON response: `{ "hasErrors": bool, "issues": [...], "fixedCode": "..." }`
-- [ ] Task 5: Write unit tests for all 4 builders (AC: #1, #2, #3, #4)
-  - [ ] `buildGeneratePrompt`: result contains user request, contains JSON format instruction, does NOT contain CODEGEN_RULES verbatim
-  - [ ] `buildRefinePrompt`: result contains refinement text, contains "changes" key instruction, contains file paths
-  - [ ] `buildSuggestionPrompt`: result contains "3 suggestions", contains "suggestions" key, does NOT include file contents
-  - [ ] `buildReviewPrompt`: result contains code snippet, contains "hasErrors" format instruction
+- [x] Task 1: Implement `buildGeneratePrompt` (AC: #1)
+  - [x] Include user request
+  - [x] Include `coreFilesContext` if provided (current App.tsx + index.css contents for context)
+  - [x] Include JSON output format instruction: `{ "files": [...] }`
+  - [x] Do NOT repeat CODEGEN_RULES, JSX_RULES (those are in system prompt)
+  - [x] Do NOT include available libraries (those are in system prompt)
+- [x] Task 2: Implement `buildRefinePrompt` (AC: #2)
+  - [x] Include original prompt for context
+  - [x] Include refinement request
+  - [x] Include current relevant files context (App.tsx, index.css, custom components)
+  - [x] Specify: "Return ONLY the files you are modifying"
+  - [x] Include JSON output format instruction: `{ "changes": [...] }`
+- [x] Task 3: Implement `buildSuggestionPrompt` (AC: #3)
+  - [x] Include original prompt for context
+  - [x] Include file list (paths only, no content)
+  - [x] Request exactly 3 suggestions
+  - [x] Specify: `{ "suggestions": [{ "title": "...", "description": "..." }] }` format
+  - [x] Do NOT include file contents
+- [x] Task 4: Implement `buildReviewPrompt` (AC: #4)
+  - [x] Include the code to review
+  - [x] Include file path
+  - [x] Include validation checklist (extracted from current `reviewCodeWithLLM` in `code-reviewer.ts`)
+  - [x] Request JSON response: `{ "hasErrors": bool, "issues": [...], "fixedCode": "..." }`
+- [x] Task 5: Write unit tests for all 4 builders (AC: #1, #2, #3, #4)
+  - [x] `buildGeneratePrompt`: result contains user request, contains JSON format instruction, does NOT contain CODEGEN_RULES verbatim
+  - [x] `buildRefinePrompt`: result contains refinement text, contains "changes" key instruction, contains file paths
+  - [x] `buildSuggestionPrompt`: result contains "3 suggestions", contains "suggestions" key, does NOT include file contents
+  - [x] `buildReviewPrompt`: result contains code snippet, contains "hasErrors" format instruction
 
 ## Dev Notes
 
@@ -158,4 +158,9 @@ github-copilot/claude-sonnet-4.6
 
 ### File List
 
+- `src/lib/prompt-builders.ts` (modifié)
+- `src/lib/__tests__/prompt-builders-tasks.test.ts` (nouveau)
+
 ### Change Log
+
+2026-03-09 — Story 2.3: implemented buildGeneratePrompt, buildRefinePrompt, buildSuggestionPrompt, buildReviewPrompt

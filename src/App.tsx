@@ -10,6 +10,9 @@ import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal, DownloadSimple, Key, PaperPlaneTilt, Plus } from '@phosphor-icons/react'
 import { useLocalStorage } from '@/hooks/use-local-storage'
+import { useGenerationEngine } from '@/hooks/use-generation-engine'
+import { useTemplateFiles } from '@/hooks/use-template-files'
+import { useSuggestionsEngine } from '@/hooks/use-suggestions-engine'
 import { toast } from 'sonner'
 import type { Generation, Suggestion, GitHubUser, CallLLMOptions } from '@/types'
 import { FileTree } from '@/components/FileTree'
@@ -18,9 +21,6 @@ import { SuggestionCard } from '@/components/SuggestionCard'
 import { GenerationHistory } from '@/components/GenerationHistory'
 import { LivePreview } from '@/components/LivePreview'
 import { exportAsZip } from '@/lib/export'
-import { loadTemplateFiles, getTemplateStructureDescription, type TemplateFile } from '@/lib/template-loader'
-import { reviewGeneratedFiles } from '@/lib/code-reviewer'
-import { parseGenerationOutput, parseRefinementOutput, extractJSON } from '@/lib/response-parser'
 import { computeBackoffMs } from '@/lib/retry'
 
 interface CatalogModel {
@@ -82,45 +82,22 @@ const CALL_LLM_BASE_DELAY_MS = 1000
 // 5xx status codes that are transient and safe to retry (excludes 4xx client errors)
 const RETRYABLE_STATUS_CODES = new Set([429, 500, 502, 503, 504])
 
-// Delay before firing generateSuggestions after a main generation call.
-// Provides a cooldown so the back-to-back LLM calls don't immediately hit the
-// same rate-limit window.  Not the same as the exponential backoff in callLLM —
-// this is a fixed pre-emptive pause, not a reactive retry delay.
-const SUGGESTION_COOLDOWN_MS = 3000
-
 export default function App() {
   const [user, setUser] = useState<GitHubUser | null>(null)
   const [pat, setPat] = useState('')
   const [isConnectingPAT, setIsConnectingPAT] = useState(false)
   const [prompt, setPrompt] = useState('')
-  const [isGenerating, setIsGenerating] = useState(false)
-  const [currentGeneration, setCurrentGeneration] = useState<Generation | null>(null)
   const [selectedFile, setSelectedFile] = useState<string | null>(null)
-  const [suggestions, setSuggestions] = useState<Suggestion[]>([])
   const [generations, setGenerations] = useLocalStorage<Generation[]>('spark-generations', [])
   const [activeTab, setActiveTab] = useState('code')
   const [models, setModels] = useState<CatalogModel[]>([])
   const [isLoadingModels, setIsLoadingModels] = useState(false)
   const [selectedModel, setSelectedModel] = useState<string>('')
   const [customModelId, setCustomModelId] = useState('')
-  const [templateFiles, setTemplateFiles] = useState<TemplateFile[]>([])
-  const [isLoadingTemplate, setIsLoadingTemplate] = useState(true)
-  const [streamingContent, setStreamingContent] = useState('')
   const [refinementInput, setRefinementInput] = useState('')
 
-  useEffect(() => {
-    loadTemplateFiles()
-      .then(files => {
-        setTemplateFiles(files)
-        setIsLoadingTemplate(false)
-        console.log(`Loaded ${files.length} template files`)
-      })
-      .catch(error => {
-        console.error('Failed to load template:', error)
-        setIsLoadingTemplate(false)
-        toast.error('Failed to load Spark template')
-      })
-  }, [])
+  // ── Template loading (Story 2.6) ────────────────────────────────────────────
+  const { templateFiles, isLoadingTemplate } = useTemplateFiles()
 
   const connectWithPAT = async (token: string, silent = false) => {
     setIsConnectingPAT(true)
@@ -303,583 +280,62 @@ export default function App() {
     throw new Error('callLLM: unreachable')
   }
 
-  /**
-   * Compatibility shim bridging the old `(prompt, large) => Promise<string>` signature
-   * expected by code-reviewer.ts to the new CallLLMOptions interface (Story 1.4).
-   *
-   * The `_large` flag was used in the pre-1.4 callLLM to hint at using a larger context
-   * window. With the new explicit-modes interface the model selection is handled upstream
-   * (via `selectedModel` / model routing in Epic 6), so the flag is intentionally ignored
-   * here. If a larger model is ever needed for reviews, wire it through CallLLMOptions or
-   * the model-router in Story 6.3 instead.
-   */
-  const callLLMForReview = (_prompt: string, _large: boolean): Promise<string> =>
-    callLLM({ mode: 'json', messages: [{ role: 'user', content: _prompt }] })
+  // ── useSuggestionsEngine hook (Story 2.6) ───────────────────────────────────
+  // Encapsulates suggestion generation with 3s cooldown + parseSuggestions (Story 2.7).
+  // callLLM is passed here because it depends on user.pat + selectedModel + models.
+  const { suggestions, setSuggestions, generateSuggestions } = useSuggestionsEngine({ callLLM })
 
-  const generateSuggestions = async (generation: Generation) => {
-    // Delay to avoid hitting GitHub Models rate limits right after the main generation call
-    await new Promise(resolve => setTimeout(resolve, SUGGESTION_COOLDOWN_MS))
-    try {
-      const fileList = generation.files.map(f => f.path).join(', ')
-      const promptText = `You are analyzing a Spark application that was just generated.
+  // ── useGenerationEngine hook (Story 2.5) ────────────────────────────────────
+  // Extracts all LLM orchestration logic from App.tsx.
+  // callLLM stays here (needs user.pat + selectedModel + models state).
+  // templateFiles provided by useTemplateFiles() (Story 2.6).
+  // onGenerationSaved persists to localStorage and handles post-generation UI.
+  const {
+    generate,
+    refine,
+    applySuggestion,
+    isGenerating,
+    streamingContent,
+    currentGeneration,
+    setCurrentGeneration,
+  } = useGenerationEngine({
+    callLLM,
+    templateFiles,
+    onGenerationSaved: (generation: Generation) => {
+      setGenerations(prev => [generation, ...(prev || [])])
+      // Select the first file of each new generation so the code viewer is populated
+      if (generation.files.length > 0) {
+        setSelectedFile(generation.files[0].path)
+      }
+      // Clear suggestions while the new generation is settling;
+      // generateSuggestions fires in the background via useSuggestionsEngine (Story 2.6)
+      setSuggestions([])
+      // Fire suggestions in the background after generation completes
+      generateSuggestions(generation)
+    },
+  })
 
-The prompt was: "${generation.prompt}"
-
-The application contains these files: ${fileList}
-
-Generate exactly 3 actionable improvement suggestions for this application. Each suggestion should be:
-- Specific and implementable
-- Add meaningful functionality or polish
-- Be appropriate for the context of the app
-
-Return a JSON object with a single property "suggestions" containing an array of objects with "title" and "description" fields.
-
-Example format:
-{
-  "suggestions": [
-    {"title": "Add data persistence", "description": "Use useKV to save user data between sessions"},
-    {"title": "Add loading states", "description": "Show skeleton loaders while data is being fetched"},
-    {"title": "Improve mobile layout", "description": "Make the interface responsive with better mobile spacing"}
-  ]
-}`
-
-      const result = await callLLM({ mode: 'json', messages: [{ role: 'user', content: promptText }] })
-      const parsed = JSON.parse(extractJSON(result))
-      
-      const mappedSuggestions: Suggestion[] = parsed.suggestions.map((s: { title: string; description: string }, idx: number) => ({
-        id: `${Date.now()}-${idx}`,
-        title: s.title,
-        description: s.description
-      }))
-      
-      setSuggestions(mappedSuggestions)
-    } catch (error) {
-      console.error('Failed to generate suggestions:', error)
-      setSuggestions([
-        { id: '1', title: 'Add animations', description: 'Use framer-motion for smooth transitions' },
-        { id: '2', title: 'Improve accessibility', description: 'Add ARIA labels and keyboard navigation' },
-        { id: '3', title: 'Add error handling', description: 'Implement comprehensive error boundaries' }
-      ])
-    }
-  }
-
-  const handleGenerate = async () => {
-    if (!prompt.trim()) {
-      toast.error('Please enter a prompt')
-      return
-    }
-
+  const handleGenerate = () => {
     if (!user) {
       toast.error('Please connect to GitHub first')
       return
     }
-
-    if (templateFiles.length === 0) {
-      toast.error('Template not loaded yet')
-      return
-    }
-
-    setIsGenerating(true)
-    setSuggestions([])
-
-    try {
-      const coreFiles = templateFiles.filter(f => 
-        f.path === 'src/App.tsx' || 
-        f.path === 'src/index.css' ||
-        f.path === 'index.html'
-      )
-
-      const coreFilesContext = coreFiles.map(f => `
-File: ${f.path}
-\`\`\`${f.language}
-${f.content}
-\`\`\`
-`).join('\n\n')
-
-      const generationPromptText = `You are an expert at creating React applications for the Spark template.
-
-USER REQUEST: "${prompt}"
-
-TEMPLATE OVERVIEW:
-The Spark template is a React + TypeScript + Vite app with:
-- shadcn/ui v4 components (pre-installed in @/components/ui/)
-- Tailwind CSS for styling
-- @github/spark/hooks for persistence (useKV)
-
-KEY FILES TO GENERATE:
-${coreFilesContext}
-
-YOUR TASK:
-1. Create a NEW src/App.tsx that implements the user's request
-2. Create a NEW src/index.css with appropriate theme colors (use oklch format)
-3. Optionally create additional component files if needed in src/components/ (NOT ui/)
-
-AVAILABLE LIBRARIES (already installed):
-- react (useState, useEffect, useRef, etc.)
-- shadcn/ui: button, card, input, textarea, select, dialog, tabs, badge, avatar, scroll-area, separator, sheet, popover, dropdown-menu, etc.
-- @github/spark/hooks: useKV(key, defaultValue) for persistent storage
-- tailwindcss: bg-background, text-foreground, bg-primary, bg-accent, etc.
-- sonner: toast.success('Message')
-- framer-motion (use sparingly)
-
-CRITICAL RULES:
-- ONLY modify src/App.tsx and src/index.css (and add new components if needed)
-- NEVER modify src/main.tsx, src/main.css, vite.config.ts
-- DO NOT use @phosphor-icons/react or any icon libraries (use emoji or Unicode symbols instead)
-- Use useKV for data persistence
-- App.tsx MUST have a default export and NOT mount itself
-- NO external APIs or CDN links
-- DO NOT import any icon libraries - use text/emoji for visual elements
-
-⚠️ CRITICAL: IMPORT SYNTAX ⚠️
-
-IMPORT statements MUST have correct brace syntax:
-  ❌ WRONG: import Input } from '@/components/ui/input'
-  ❌ WRONG: import Button, Card } from '@/components/ui/button'
-  ❌ WRONG: import { } from '@/components/ui/card'
-  ❌ WRONG: import Badge } from '@/components/ui/badge'
-  ❌ WRONG: import React, { useState } fromreact"
-  ❌ WRONG: import { Input } from'@/components/ui/input'
-  ✅ CORRECT: import { Input } from '@/components/ui/input'
-  ✅ CORRECT: import { Button } from '@/components/ui/button'
-  ✅ CORRECT: import React, { useState, useEffect } from 'react'
-
-NEVER emit an empty named import like \`import { } from '...'\`.
-ALWAYS include the opening \`{\` when importing named exports.
-ALWAYS include a space before the module path: \`from 'module'\` not \`from'module'\`.
-
-⚠️ CRITICAL: TYPESCRIPT EVENT HANDLER SYNTAX ⚠️
-
-Event parameters MUST use COLON (:) syntax, NOT angle brackets (<>):
-  ❌ WRONG: const handleClick = (e<HTMLButtonElement>) => {...}
-  ❌ WRONG: const handleChange = (e<HTMLInputElement>) => {...}
-  ❌ WRONG: const handleSubmit = (e<HTMLFormElement>) => {...}
-  ❌ WRONG: (e<HTMLInputElement | HTMLTextAreaElement>) => {...}
-  
-  ✅ CORRECT: const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {...}
-  ✅ CORRECT: const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {...}
-  ✅ CORRECT: const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {...}
-  ✅ CORRECT: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {...}
-
-THE PATTERN (e<Type>) IS INVALID AND CAUSES SYNTAX ERRORS!
-ALWAYS USE (e: React.EventType<HTMLElement>) WITH A COLON!
-
-⚠️ JSX ATTRIBUTE SYNTAX - BREAKING THESE CAUSES SYNTAX ERRORS! ⚠️
-
-RULE #1: Arrow functions in event handlers MUST use => not =
-  ❌ WRONG: <button onClick={() = doSomething()}>
-  ❌ WRONG: <button onClick={() = className="..."> doSomething()}>
-  ✅ CORRECT: <button onClick={() => doSomething()}>
-  ✅ CORRECT: <button onClick={() => doSomething()} className="...">
-
-RULE #2: Each attribute must be separate, with proper spacing
-  ❌ WRONG: <button onClick={handleClick}className="btn">
-  ❌ WRONG: <div className="container"style={{color: 'red'}}>
-  ✅ CORRECT: <button onClick={handleClick} className="btn">
-  ✅ CORRECT: <div className="container" style={{color: 'red'}}>
-
-RULE #3: Self-closing tags must end with />
-  ❌ WRONG: <input type="text">
-  ❌ WRONG: <br>
-  ✅ CORRECT: <input type="text" />
-  ✅ CORRECT: <br />
-
-⚠️ JSX NESTING RULES - BREAKING THESE CAUSES SYNTAX ERRORS! ⚠️
-
-RULE #1: Heading tags (h1-h6) can ONLY contain text and inline elements (span, strong, em)
-  ❌ WRONG: <h1>Title<p>Text</p></h1>
-  ❌ WRONG: <h1>Title<div>Text</div></h1>
-  ✅ CORRECT: <h1>Title</h1>\n<p>Text</p>
-
-RULE #2: Paragraph tags (p) can ONLY contain text and inline elements
-  ❌ WRONG: <p>Text<div>More</div></p>
-  ✅ CORRECT: <p>Text</p>\n<div>More</div>
-
-RULE #3: Label tags must close immediately, cannot wrap inputs
-  ❌ WRONG: <label>Name<input /></label>
-  ✅ CORRECT: <label>Name</label>\n<input />
-
-RULE #4: Every opening tag MUST have a matching closing tag
-  ❌ WRONG: <h1>Title\n<p>Text</p>
-  ✅ CORRECT: <h1>Title</h1>\n<p>Text</p>
-
-RULE #5: Opening and closing tags MUST match EXACTLY
-  ❌ WRONG: <div>Content</i>
-  ❌ WRONG: <input>Content</div>
-  ✅ CORRECT: <div>Content</div>
-  ✅ CORRECT: <input />
-
-VALIDATION: Before returning code, verify:
-- ALL arrow functions use => not =
-- ALL attributes have proper spacing between them
-- NO <p> or <div> inside <h1>-<h6>
-- ALL <label> tags closed before <input>
-- EVERY opening tag has matching closing tag with SAME tag name
-- ALL self-closing tags end with />
-
-IMPORTANT: Files containing JSX MUST use the .tsx extension (e.g. src/App.tsx, src/components/MyComp.tsx). Never use .ts for files with JSX/HTML markup.
-
-Return ONLY a valid JSON object with this exact structure:
-{
-  "files": [
-    { "path": "src/App.tsx", "content": "full file content here" },
-    { "path": "src/index.css", "content": "full CSS content here" }
-  ]
-}
-Do NOT wrap in markdown code fences. Return raw JSON only. Add additional file entries only for custom components if needed.`
-
-      setStreamingContent('')
-      const result = await callLLM({
-        mode: 'streaming',
-        messages: [{ role: 'user', content: generationPromptText }],
-        onChunk: (partial) => { setStreamingContent(partial) },
-      })
-      setStreamingContent('')
-
-      if (!result || result.trim() === '') {
-        throw new Error('Empty response from LLM')
-      }
-
-      const generatedFiles = parseGenerationOutput(result)
-
-      // Code reviewer is disabled for initial generation — will be re-enabled in Story 4.4
-      // (reviewGeneratedFiles requires callLLMForReview which is only wired for refinements)
-      const reviewedFiles = generatedFiles
-      const allFiles = templateFiles.map(templateFile => {
-        const generatedFile = reviewedFiles.find((f: TemplateFile) => f.path === templateFile.path)
-        return generatedFile || templateFile
-      })
-
-      reviewedFiles.forEach((genFile: TemplateFile) => {
-        if (!templateFiles.find(tf => tf.path === genFile.path)) {
-          allFiles.push(genFile)
-        }
-      })
-
-      const generation: Generation = {
-        id: Date.now().toString(),
-        prompt,
-        files: allFiles,
-        timestamp: Date.now()
-      }
-
-      setCurrentGeneration(generation)
-      setGenerations(prev => [generation, ...(prev || [])])
-      
-      if (generation.files.length > 0) {
-        setSelectedFile(generation.files[0].path)
-      }
-
-      // Fire suggestions in the background — don't block the success toast
-      generateSuggestions(generation)
-
-      toast.success('Application generated successfully!')
-    } catch (error) {
-      console.error('Generation error:', error)
-      const errorMessage = error instanceof Error ? error.message : 'Failed to generate application'
-      toast.error(errorMessage)
-    } finally {
-      setIsGenerating(false)
-    }
+    generate(prompt)
   }
 
-  const handleApplySuggestion = async (suggestion: Suggestion) => {
-    if (!currentGeneration) return
-
-    setIsGenerating(true)
-    const newPrompt = `${currentGeneration.prompt}\n\nImprovement: ${suggestion.title} - ${suggestion.description}`
+  const handleApplySuggestion = (suggestion: Suggestion) => {
+    const newPrompt = currentGeneration
+      ? `${currentGeneration.prompt}\n\nImprovement: ${suggestion.title} - ${suggestion.description}`
+      : prompt
     setPrompt(newPrompt)
-
-    try {
-      const relevantFiles = currentGeneration.files.filter(f => 
-        f.path === 'src/App.tsx' || 
-        f.path === 'src/index.css' ||
-        f.path.startsWith('src/components/') && !f.path.startsWith('src/components/ui/')
-      )
-
-      const currentContext = relevantFiles.map(f => `
-File: ${f.path}
-\`\`\`${f.language}
-${f.content}
-\`\`\`
-`).join('\n\n')
-
-      const generationPromptText = `You are improving an existing Spark application.
-
-Original prompt: "${currentGeneration.prompt}"
-Improvement: ${suggestion.title} - ${suggestion.description}
-
-CURRENT RELEVANT FILES:
-${currentContext}
-
-AVAILABLE LIBRARIES (already installed):
-- react (useState, useEffect, useRef, etc.)
-- shadcn/ui: button, card, input, textarea, select, dialog, tabs, badge, avatar, sheet, popover, dropdown-menu, etc.
-- @github/spark/hooks: useKV(key, defaultValue) for persistence
-- tailwindcss: bg-background, text-foreground, bg-primary, etc.
-- sonner: toast.success('Message')
-- framer-motion (use sparingly)
-
-CRITICAL RULES:
-- DO NOT use @phosphor-icons/react or any icon libraries (use emoji or Unicode symbols instead)
-- Use useKV for data persistence
-- Return ONLY the files you're modifying
-- Maintain existing functionality while adding the improvement
-- DO NOT import any icon libraries - use text/emoji for visual elements
-
-⚠️ CRITICAL: IMPORT SYNTAX ⚠️
-
-IMPORT statements MUST have correct brace syntax:
-  ❌ WRONG: import Input } from '@/components/ui/input'
-  ❌ WRONG: import Button, Card } from '@/components/ui/button'
-  ❌ WRONG: import { } from '@/components/ui/card'
-  ❌ WRONG: import Badge } from '@/components/ui/badge'
-  ❌ WRONG: import React, { useState } fromreact"
-  ❌ WRONG: import { Input } from'@/components/ui/input'
-  ✅ CORRECT: import { Input } from '@/components/ui/input'
-  ✅ CORRECT: import { Button } from '@/components/ui/button'
-  ✅ CORRECT: import React, { useState, useEffect } from 'react'
-
-NEVER emit an empty named import like \`import { } from '...'\`.
-ALWAYS include the opening \`{\` when importing named exports.
-ALWAYS include a space before the module path: \`from 'module'\` not \`from'module'\`.
-
-⚠️ CRITICAL: TYPESCRIPT EVENT HANDLER SYNTAX ⚠️
-
-Event parameters MUST use COLON (:) syntax, NOT angle brackets (<>):
-  ❌ WRONG: const handleClick = (e<HTMLButtonElement>) => {...}
-  ❌ WRONG: const handleChange = (e<HTMLInputElement>) => {...}
-  ❌ WRONG: const handleSubmit = (e<HTMLFormElement>) => {...}
-  ❌ WRONG: (e<HTMLInputElement | HTMLTextAreaElement>) => {...}
-  
-  ✅ CORRECT: const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {...}
-  ✅ CORRECT: const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {...}
-  ✅ CORRECT: const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {...}
-  ✅ CORRECT: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {...}
-
-THE PATTERN (e<Type>) IS INVALID AND CAUSES SYNTAX ERRORS!
-ALWAYS USE (e: React.EventType<HTMLElement>) WITH A COLON!
-
-⚠️ JSX ATTRIBUTE SYNTAX - BREAKING THESE CAUSES SYNTAX ERRORS! ⚠️
-
-RULE #1: Arrow functions in event handlers MUST use => not =
-  ❌ WRONG: <button onClick={() = doSomething()}>
-  ❌ WRONG: <button onClick={() = className="..."> doSomething()}>
-  ✅ CORRECT: <button onClick={() => doSomething()}>
-  ✅ CORRECT: <button onClick={() => doSomething()} className="...">
-
-RULE #2: Each attribute must be separate, with proper spacing
-  ❌ WRONG: <button onClick={handleClick}className="btn">
-  ❌ WRONG: <div className="container"style={{color: 'red'}}>
-  ✅ CORRECT: <button onClick={handleClick} className="btn">
-  ✅ CORRECT: <div className="container" style={{color: 'red'}}>
-
-RULE #3: Self-closing tags must end with />
-  ❌ WRONG: <input type="text">
-  ❌ WRONG: <br>
-  ✅ CORRECT: <input type="text" />
-  ✅ CORRECT: <br />
-
-⚠️ JSX NESTING RULES - BREAKING THESE CAUSES SYNTAX ERRORS! ⚠️
-
-RULE #1: Heading tags (h1-h6) can ONLY contain text and inline elements (span, strong, em)
-  ❌ WRONG: <h1>Title<p>Text</p></h1>
-  ❌ WRONG: <h1>Title<div>Text</div></h1>
-  ✅ CORRECT: <h1>Title</h1>\n<p>Text</p>
-
-RULE #2: Paragraph tags (p) can ONLY contain text and inline elements
-  ❌ WRONG: <p>Text<div>More</div></p>
-  ✅ CORRECT: <p>Text</p>\n<div>More</div>
-
-RULE #3: Label tags must close immediately, cannot wrap inputs
-  ❌ WRONG: <label>Name<input /></label>
-  ✅ CORRECT: <label>Name</label>\n<input />
-
-RULE #4: Every opening tag MUST have a matching closing tag
-  ❌ WRONG: <h1>Title\n<p>Text</p>
-  ✅ CORRECT: <h1>Title</h1>\n<p>Text</p>
-
-RULE #5: Opening and closing tags MUST match EXACTLY
-  ❌ WRONG: <div>Content</i>
-  ❌ WRONG: <input>Content</div>
-  ✅ CORRECT: <div>Content</div>
-  ✅ CORRECT: <input />
-
-VALIDATION: Before returning code, verify:
-- ALL arrow functions use => not =
-- ALL attributes have proper spacing between them
-- NO <p> or <div> inside <h1>-<h6>
-- ALL <label> tags closed before <input>
-- EVERY opening tag has matching closing tag with SAME tag name
-- ALL self-closing tags end with />
-
-Return ONLY a valid JSON object with this exact structure:
-{
-  "changes": [
-    { "path": "src/App.tsx", "content": "full updated file content here" }
-  ]
-}
-Return ONLY the files you are modifying. Do NOT wrap in markdown code fences. Return raw JSON only.`
-
-      setStreamingContent('')
-      const result = await callLLM({
-        mode: 'streaming',
-        messages: [{ role: 'user', content: generationPromptText }],
-        onChunk: (partial) => { setStreamingContent(partial) },
-      })
-      setStreamingContent('')
-      const parsedFiles = parseRefinementOutput(result)
-
-      if (parsedFiles.length === 0) {
-        toast.warning('The AI returned no file changes. Try rephrasing the improvement or be more specific.')
-        return
-      }
-
-      toast.info('Reviewing improved code for errors...')
-      const reviewResult = await reviewGeneratedFiles(parsedFiles, callLLMForReview, 3)
-      
-      if (reviewResult.totalIssues > 0) {
-        if (reviewResult.passes > 1) {
-          toast.success(`Fixed ${reviewResult.totalIssues} syntax issue(s) across ${reviewResult.passes} review pass(es) in ${reviewResult.fixedFiles.length} file(s)`)
-        } else {
-          toast.success(`Fixed ${reviewResult.totalIssues} syntax issue(s) in ${reviewResult.fixedFiles.length} file(s)`)
-        }
-      }
-      
-      const reviewedFiles = reviewResult.files
-
-      const updatedFiles = currentGeneration.files.map(existingFile => {
-        const modifiedFile = reviewedFiles.find((f: TemplateFile) => f.path === existingFile.path)
-        return modifiedFile || existingFile
-      })
-
-      reviewedFiles.forEach((newFile: TemplateFile) => {
-        if (!currentGeneration.files.find(f => f.path === newFile.path)) {
-          updatedFiles.push(newFile)
-        }
-      })
-
-      const generation: Generation = {
-        id: Date.now().toString(),
-        prompt: newPrompt,
-        files: updatedFiles,
-        timestamp: Date.now()
-      }
-
-      setCurrentGeneration(generation)
-      setGenerations(prev => [generation, ...(prev || [])])
-      
-      await generateSuggestions(generation)
-      
-      toast.success('Improvement applied!')
-    } catch (error) {
-      console.error('Error applying suggestion:', error)
-      toast.error('Failed to apply improvement')
-    } finally {
-      setIsGenerating(false)
-    }
+    applySuggestion(suggestion)
   }
 
-  const handleRefine = async () => {
+  const handleRefine = () => {
     if (!currentGeneration || !refinementInput.trim()) return
-    setIsGenerating(true)
     const refinement = refinementInput.trim()
     setRefinementInput('')
-
-    try {
-      const relevantFiles = currentGeneration.files.filter(f =>
-        f.path === 'src/App.tsx' ||
-        f.path === 'src/index.css' ||
-        (f.path.startsWith('src/components/') && !f.path.startsWith('src/components/ui/'))
-      )
-
-      const currentContext = relevantFiles.map(f => `File: ${f.path}
-\`\`\`${f.language}
-${f.content}
-\`\`\`
-`).join('\n\n')
-
-      const refinePromptText = `You are improving an existing Spark application.
-
-Original app: "${currentGeneration.prompt}"
-User refinement request: "${refinement}"
-
-CURRENT FILES:
-${currentContext}
-
-Apply the user's refinement to the application. Return ONLY the files you are modifying.
-
-AVAILABLE LIBRARIES:
-- react (useState, useEffect, useRef, etc.)
-- shadcn/ui: button, card, input, textarea, select, dialog, tabs, badge, etc.
-- @github/spark/hooks: useKV(key, defaultValue) for persistence
-- tailwindcss, sonner: toast.success('Message')
-
-CRITICAL RULES:
-- NO icon libraries — use emoji/Unicode instead
-- Return ONLY modified files, keep all existing functionality
-
-⚠️ TYPESCRIPT EVENT SYNTAX (colon, not angle brackets):
-  ✅ (e: React.ChangeEvent<HTMLInputElement>) => {...}
-  ✅ (e: React.MouseEvent<HTMLButtonElement>) => {...}
-
-⚠️ JSX: self-closing tags end with />, arrow functions use =>, separate attributes with spaces.
-
-Return ONLY a valid JSON object with this exact structure:
-{
-  "changes": [
-    { "path": "src/App.tsx", "content": "full updated file content here" }
-  ]
-}
-Return ONLY the files you are modifying. Do NOT wrap in markdown code fences. Return raw JSON only.`
-
-      setStreamingContent('')
-      const result = await callLLM({
-        mode: 'streaming',
-        messages: [{ role: 'user', content: refinePromptText }],
-        onChunk: (partial) => { setStreamingContent(partial) },
-      })
-      setStreamingContent('')
-
-      const parsedFiles = parseRefinementOutput(result)
-
-      if (parsedFiles.length === 0) {
-        toast.warning('The AI returned no file changes. Try rephrasing your refinement or be more specific.')
-        return
-      }
-
-      toast.info('Reviewing refined code...')
-      const reviewResult = await reviewGeneratedFiles(parsedFiles, callLLMForReview, 3)
-      if (reviewResult.totalIssues > 0) {
-        toast.success(`Fixed ${reviewResult.totalIssues} syntax issue(s) in ${reviewResult.fixedFiles.length} file(s)`)
-      }
-
-      const updatedFiles = currentGeneration.files.map(existingFile => {
-        const modifiedFile = reviewResult.files.find((f: TemplateFile) => f.path === existingFile.path)
-        return modifiedFile || existingFile
-      })
-      reviewResult.files.forEach((newFile: TemplateFile) => {
-        if (!currentGeneration.files.find(f => f.path === newFile.path)) {
-          updatedFiles.push(newFile)
-        }
-      })
-
-      const generation: Generation = {
-        id: Date.now().toString(),
-        prompt: `${currentGeneration.prompt}\n\n↳ ${refinement}`,
-        files: updatedFiles,
-        timestamp: Date.now()
-      }
-      setCurrentGeneration(generation)
-      setGenerations(prev => [generation, ...(prev || [])])
-      await generateSuggestions(generation)
-      toast.success('Refinement applied!')
-    } catch (error) {
-      console.error('Refinement error:', error)
-      toast.error('Failed to apply refinement')
-    } finally {
-      setIsGenerating(false)
-    }
+    refine(refinement)
   }
 
   const handleFileEdit = (path: string, newContent: string) => {

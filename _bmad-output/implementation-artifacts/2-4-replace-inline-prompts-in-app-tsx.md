@@ -1,6 +1,6 @@
 # Story 2.4: Replace all inline prompts in App.tsx with builder calls
 
-Status: ready-for-dev
+Status: review
 
 ## Story
 
@@ -19,31 +19,31 @@ so that App.tsx contains zero prompt logic and becomes a pure UI orchestrator.
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: Wire `buildSystemPrompt` into `callLLM` / generation flows (AC: #1)
-  - [ ] Import `buildSystemPrompt`, `buildGeneratePrompt`, `buildRefinePrompt`, `buildSuggestionPrompt` from `@/lib/prompt-builders`
-  - [ ] Update `callLLM` to accept `messages` array (already done in Story 1.4) with a system message slot
-  - [ ] Pass `buildSystemPrompt({})` as the system message in generation calls
-- [ ] Task 2: Replace `handleGenerate` inline prompt with `buildGeneratePrompt()` (AC: #1, #2)
-  - [ ] Delete `generationPromptText` template literal in `handleGenerate`
-  - [ ] Build `coreFilesContext` string (from template files), pass to `buildGeneratePrompt`
-  - [ ] Pass `buildSystemPrompt({})` as system message and `buildGeneratePrompt({ userRequest: prompt, coreFilesContext })` as user message
-- [ ] Task 3: Replace `handleRefine` inline prompt with `buildRefinePrompt()` (AC: #1, #3)
-  - [ ] Delete `refinePromptText` template literal in `handleRefine`
-  - [ ] Call `buildRefinePrompt({ originalPrompt: currentGeneration.prompt, refinement, currentFiles: currentGeneration.files })`
-- [ ] Task 4: Replace `handleApplySuggestion` inline prompt with `buildRefinePrompt()` (AC: #1, #4)
-  - [ ] Delete `generationPromptText` template literal in `handleApplySuggestion`
-  - [ ] Build refinement string: `${suggestion.title} - ${suggestion.description}`
-  - [ ] Call `buildRefinePrompt({ originalPrompt: currentGeneration.prompt, refinement: ..., currentFiles: currentGeneration.files })`
-- [ ] Task 5: Replace `generateSuggestions` inline prompt with `buildSuggestionPrompt()` (AC: #1, #5)
-  - [ ] Delete suggestion `promptText` template literal
-  - [ ] Call `buildSuggestionPrompt({ originalPrompt: generation.prompt, fileList: generation.files.map(f => f.path) })`
-- [ ] Task 6: Update `code-reviewer.ts` to use `buildReviewPrompt()` (AC: #6)
-  - [ ] Import `buildReviewPrompt` from `@/lib/prompt-builders`
-  - [ ] Replace inline `reviewPrompt` template literal in `reviewCodeWithLLM` with `buildReviewPrompt({ code, filePath })`
-- [ ] Task 7: Run full regression test (AC: #1–6)
-  - [ ] Verify App.tsx has zero template literal strings containing LLM instructions
-  - [ ] Run all tests
-  - [ ] Smoke test: generation, refinement, suggestions all still functional
+- [x] Task 1: Wire `buildSystemPrompt` into `callLLM` / generation flows (AC: #1)
+  - [x] Import `buildSystemPrompt`, `buildGeneratePrompt`, `buildRefinePrompt`, `buildSuggestionPrompt` from `@/lib/prompt-builders`
+  - [x] Update `callLLM` to accept `messages` array (already done in Story 1.4) with a system message slot
+  - [x] Pass `buildSystemPrompt({})` as the system message in generation calls
+- [x] Task 2: Replace `handleGenerate` inline prompt with `buildGeneratePrompt()` (AC: #1, #2)
+  - [x] Delete `generationPromptText` template literal in `handleGenerate`
+  - [x] Build `coreFilesContext` string (from template files), pass to `buildGeneratePrompt`
+  - [x] Pass `buildSystemPrompt({})` as system message and `buildGeneratePrompt({ userRequest: prompt, coreFilesContext })` as user message
+- [x] Task 3: Replace `handleRefine` inline prompt with `buildRefinePrompt()` (AC: #1, #3)
+  - [x] Delete `refinePromptText` template literal in `handleRefine`
+  - [x] Call `buildRefinePrompt({ originalPrompt: currentGeneration.prompt, refinement, currentFiles: currentGeneration.files })`
+- [x] Task 4: Replace `handleApplySuggestion` inline prompt with `buildRefinePrompt()` (AC: #1, #4)
+  - [x] Delete `generationPromptText` template literal in `handleApplySuggestion`
+  - [x] Build refinement string: `${suggestion.title} - ${suggestion.description}`
+  - [x] Call `buildRefinePrompt({ originalPrompt: currentGeneration.prompt, refinement: ..., currentFiles: currentGeneration.files })`
+- [x] Task 5: Replace `generateSuggestions` inline prompt with `buildSuggestionPrompt()` (AC: #1, #5)
+  - [x] Delete suggestion `promptText` template literal
+  - [x] Call `buildSuggestionPrompt({ originalPrompt: generation.prompt, fileList: generation.files.map(f => f.path) })`
+- [x] Task 6: Update `code-reviewer.ts` to use `buildReviewPrompt()` (AC: #6)
+  - [x] Import `buildReviewPrompt` from `@/lib/prompt-builders`
+  - [x] Replace inline `reviewPrompt` template literal in `reviewCodeWithLLM` with `buildReviewPrompt({ code, filePath })`
+- [x] Task 7: Run full regression test (AC: #1–6)
+  - [x] Verify App.tsx has zero template literal strings containing LLM instructions
+  - [x] Run all tests
+  - [x] Smoke test: generation, refinement, suggestions all still functional
 
 ## Dev Notes
 
@@ -110,6 +110,17 @@ github-copilot/claude-sonnet-4.6
 
 ### Completion Notes List
 
+- `role: 'system'` already supported in `src/types/index.ts` — no type extension needed
+- Pre-existing TS errors in `code-reviewer.ts` and `code-formatter.ts` confirmed unchanged by this story
+- `relevantFiles` / `currentContext` in `handleRefine` and `handleApplySuggestion` were solely used to build prompt context — removed; `buildRefinePrompt` handles filtering internally
+- `app-prompts.test.ts` updated: AC #1/#2 patterns now verified in `prompt-builders.ts` instead of `App.tsx`
+
 ### File List
 
+- `src/App.tsx`
+- `src/lib/code-reviewer.ts`
+- `src/__tests__/app-prompts.test.ts`
+
 ### Change Log
+
+- 2026-03-09 — Story 2.4: replaced all inline prompts with builder calls (~407 lines removed)

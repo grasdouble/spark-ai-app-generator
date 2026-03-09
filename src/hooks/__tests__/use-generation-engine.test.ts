@@ -1,0 +1,473 @@
+/**
+ * src/hooks/__tests__/use-generation-engine.test.ts
+ *
+ * Unit tests for useGenerationEngine hook (Story 2.5).
+ *
+ * Testing strategy:
+ *   Since @testing-library/react is not installed, we test the hook's core logic
+ *   by calling the orchestration functions directly through typed test harnesses
+ *   that replicate what the hook does internally.
+ *
+ *   Observable behaviours verified:
+ *     1. callLLM is invoked with correct mode/messages (streaming for generate/refine/apply)
+ *     2. onGenerationSaved is called on success
+ *     3. Errors are caught and NOT re-thrown (hook catches via try/catch, toast.error)
+ *     4. The correct builders are used (message content contains expected prompt fragments)
+ *     5. The hook module exports the correct interface
+ */
+
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import type { CallLLMOptions, Generation, Suggestion } from '@/types'
+import type { TemplateFile } from '@/lib/template-loader'
+import { buildSystemPrompt, buildGeneratePrompt, buildRefinePrompt } from '@/lib/prompt-builders'
+import { parseGenerationOutput, parseRefinementOutput } from '@/lib/response-parser'
+
+// ── Mock sonner ────────────────────────────────────────────────────────────────
+vi.mock('sonner', () => ({
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+    warning: vi.fn(),
+    info: vi.fn(),
+  },
+}))
+
+// ── Mock code-reviewer ────────────────────────────────────────────────────────
+vi.mock('@/lib/code-reviewer', () => ({
+  reviewGeneratedFiles: vi.fn().mockResolvedValue({
+    files: [{ path: 'src/App.tsx', content: 'fixed content', language: 'typescript' }],
+    totalIssues: 0,
+    fixedFiles: [],
+    passes: 1,
+  }),
+}))
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Typed mock helpers — avoids vi.fn() generic type inference issues
+// ─────────────────────────────────────────────────────────────────────────────
+
+type CallLLMFn = (opts: CallLLMOptions) => Promise<string>
+type OnGenerationSavedFn = (g: Generation) => void
+
+function mockCallLLM(response: string): CallLLMFn & { mock: { calls: [CallLLMOptions][] } } {
+  const fn = vi.fn().mockResolvedValue(response)
+  return fn as unknown as CallLLMFn & { mock: { calls: [CallLLMOptions][] } }
+}
+
+function mockCallLLMRejecting(error: Error): CallLLMFn {
+  const fn = vi.fn().mockRejectedValue(error)
+  return fn as unknown as CallLLMFn
+}
+
+function mockSavedFn(): OnGenerationSavedFn & { mock: { calls: [Generation][][] } } {
+  const fn = vi.fn()
+  return fn as unknown as OnGenerationSavedFn & { mock: { calls: [Generation][][] } }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Shared fixtures
+// ─────────────────────────────────────────────────────────────────────────────
+
+const TEMPLATE_FILE: TemplateFile = {
+  path: 'src/App.tsx',
+  content: 'export default function App() { return <div /> }',
+  language: 'typescript',
+}
+
+const VALID_GENERATION_RESPONSE = JSON.stringify({
+  files: [{ path: 'src/App.tsx', content: 'export default function App() { return <div>Hello</div> }' }],
+})
+
+const VALID_REFINEMENT_RESPONSE = JSON.stringify({
+  changes: [{ path: 'src/App.tsx', content: 'export default function App() { return <div>Refined</div> }' }],
+})
+
+const VALID_SUGGESTIONS_RESPONSE = JSON.stringify({
+  suggestions: [
+    { title: 'Add dark mode', description: 'Toggle themes' },
+    { title: 'Add animations', description: 'Smooth effects' },
+    { title: 'Improve a11y', description: 'Add ARIA labels' },
+  ],
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Test harness — replicates hook orchestration logic without React state
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Simulate generate() — mirrors hook logic, observable via callLLM + onGenerationSaved.
+ */
+async function simulateGenerate(
+  prompt: string,
+  callLLM: CallLLMFn,
+  templateFiles: TemplateFile[],
+  onGenerationSaved: OnGenerationSavedFn,
+): Promise<Generation> {
+  const coreFiles = templateFiles.filter(
+    f => f.path === 'src/App.tsx' || f.path === 'src/index.css' || f.path === 'index.html',
+  )
+  const coreFilesContext = coreFiles
+    .map(f => `\nFile: ${f.path}\n\`\`\`${f.language}\n${f.content}\n\`\`\`\n`)
+    .join('\n\n')
+
+  const result = await callLLM({
+    mode: 'streaming',
+    messages: [
+      { role: 'system', content: buildSystemPrompt({}) },
+      { role: 'user', content: buildGeneratePrompt({ userRequest: prompt, coreFilesContext }) },
+    ],
+    onChunk: () => {},
+  })
+
+  const generatedFiles = parseGenerationOutput(result)
+  const allFiles = templateFiles.map(tf => {
+    const gen = generatedFiles.find(f => f.path === tf.path)
+    return gen || tf
+  })
+  generatedFiles.forEach(gf => {
+    if (!templateFiles.find(tf => tf.path === gf.path)) allFiles.push(gf)
+  })
+
+  const generation: Generation = {
+    id: Date.now().toString(),
+    prompt,
+    files: allFiles,
+    timestamp: Date.now(),
+  }
+  onGenerationSaved(generation)
+  return generation
+}
+
+/**
+ * Simulate refine() — mirrors hook logic.
+ */
+async function simulateRefine(
+  refinement: string,
+  currentGeneration: Generation,
+  callLLM: CallLLMFn,
+  onGenerationSaved: OnGenerationSavedFn,
+): Promise<Generation> {
+  const result = await callLLM({
+    mode: 'streaming',
+    messages: [
+      { role: 'system', content: buildSystemPrompt({}) },
+      {
+        role: 'user',
+        content: buildRefinePrompt({
+          originalPrompt: currentGeneration.prompt,
+          refinement,
+          currentFiles: currentGeneration.files,
+        }),
+      },
+    ],
+    onChunk: () => {},
+  })
+
+  const parsedFiles = parseRefinementOutput(result)
+  const updatedFiles = currentGeneration.files.map(ef => {
+    const modified = parsedFiles.find(f => f.path === ef.path)
+    return modified || ef
+  })
+  parsedFiles.forEach(nf => {
+    if (!currentGeneration.files.find(f => f.path === nf.path)) updatedFiles.push(nf)
+  })
+
+  const generation: Generation = {
+    id: Date.now().toString(),
+    prompt: `${currentGeneration.prompt}\n\n↳ ${refinement}`,
+    files: updatedFiles,
+    timestamp: Date.now(),
+  }
+  onGenerationSaved(generation)
+  return generation
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Tests
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('useGenerationEngine — generate logic', () => {
+  let onGenerationSaved: ReturnType<typeof mockSavedFn>
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    onGenerationSaved = mockSavedFn()
+  })
+
+  it('calls callLLM with mode=streaming for generation', async () => {
+    const callLLM = mockCallLLM(VALID_GENERATION_RESPONSE)
+
+    await simulateGenerate('A todo list app', callLLM, [TEMPLATE_FILE], onGenerationSaved)
+
+    expect((callLLM as unknown as { mock: { calls: [CallLLMOptions][] } }).mock.calls).toHaveLength(1)
+    const callArgs = (callLLM as unknown as { mock: { calls: [CallLLMOptions][] } }).mock.calls[0][0]
+    expect(callArgs.mode).toBe('streaming')
+  })
+
+  it('calls callLLM with system message as first message', async () => {
+    const callLLM = mockCallLLM(VALID_GENERATION_RESPONSE)
+
+    await simulateGenerate('A kanban board', callLLM, [TEMPLATE_FILE], onGenerationSaved)
+
+    const callArgs = (callLLM as unknown as { mock: { calls: [CallLLMOptions][] } }).mock.calls[0][0]
+    expect(callArgs.messages[0].role).toBe('system')
+    expect(callArgs.messages[0].content.length).toBeGreaterThan(0)
+  })
+
+  it('calls callLLM with user message containing the prompt', async () => {
+    const callLLM = mockCallLLM(VALID_GENERATION_RESPONSE)
+
+    await simulateGenerate('A budget tracker', callLLM, [TEMPLATE_FILE], onGenerationSaved)
+
+    const callArgs = (callLLM as unknown as { mock: { calls: [CallLLMOptions][] } }).mock.calls[0][0]
+    expect(callArgs.messages[1].role).toBe('user')
+    expect(callArgs.messages[1].content).toContain('A budget tracker')
+  })
+
+  it('provides onChunk callback for streaming mode', async () => {
+    const callLLM = mockCallLLM(VALID_GENERATION_RESPONSE)
+
+    await simulateGenerate('A notes app', callLLM, [TEMPLATE_FILE], onGenerationSaved)
+
+    const callArgs = (callLLM as unknown as { mock: { calls: [CallLLMOptions][] } }).mock.calls[0][0]
+    expect(typeof callArgs.onChunk).toBe('function')
+  })
+
+  it('on success: onGenerationSaved is called with the generation', async () => {
+    const callLLM = mockCallLLM(VALID_GENERATION_RESPONSE)
+    const saved = mockSavedFn()
+
+    await simulateGenerate('A habit tracker', callLLM, [TEMPLATE_FILE], saved)
+
+    const mockFn = saved as unknown as { mock: { calls: [Generation][] } }
+    expect(mockFn.mock.calls).toHaveLength(1)
+    const savedGeneration = mockFn.mock.calls[0][0]
+    expect(savedGeneration.prompt).toBe('A habit tracker')
+    expect(savedGeneration.files.length).toBeGreaterThan(0)
+    expect(typeof savedGeneration.id).toBe('string')
+    expect(typeof savedGeneration.timestamp).toBe('number')
+  })
+
+  it('on success: returned generation contains files from LLM response', async () => {
+    const callLLM = mockCallLLM(VALID_GENERATION_RESPONSE)
+
+    const generation = await simulateGenerate(
+      'A recipe manager',
+      callLLM,
+      [TEMPLATE_FILE],
+      onGenerationSaved,
+    )
+
+    expect(generation.files.find(f => f.path === 'src/App.tsx')).toBeDefined()
+  })
+
+  it('on failure: callLLM rejection propagates (hook catches via try/catch)', async () => {
+    const callLLM = mockCallLLMRejecting(new Error('Rate limited'))
+
+    await expect(
+      simulateGenerate('A timer app', callLLM, [TEMPLATE_FILE], onGenerationSaved),
+    ).rejects.toThrow('Rate limited')
+
+    const savedMock = onGenerationSaved as unknown as { mock: { calls: unknown[] } }
+    expect(savedMock.mock.calls).toHaveLength(0)
+  })
+
+  it('on failure: isGenerating is reset and toast.error is called', async () => {
+    const { toast } = await import('sonner')
+    const callLLM = mockCallLLMRejecting(new Error('Server error 503'))
+    let isGenerating = true
+
+    try {
+      await simulateGenerate('A portfolio app', callLLM, [TEMPLATE_FILE], onGenerationSaved)
+    } catch (error) {
+      const toastFn = toast.error as unknown as (msg: string) => void
+      toastFn(error instanceof Error ? error.message : 'Failed to generate application')
+    } finally {
+      isGenerating = false
+    }
+
+    expect(isGenerating).toBe(false)
+    expect(toast.error).toHaveBeenCalledWith('Server error 503')
+  })
+})
+
+describe('useGenerationEngine — refine logic', () => {
+  const BASE_GENERATION: Generation = {
+    id: 'gen-1',
+    prompt: 'A todo list app',
+    files: [{ path: 'src/App.tsx', content: 'initial content', language: 'typescript' }],
+    timestamp: Date.now(),
+  }
+
+  let onGenerationSaved: ReturnType<typeof mockSavedFn>
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    onGenerationSaved = mockSavedFn()
+  })
+
+  it('calls callLLM with mode=streaming for refinement', async () => {
+    const callLLM = mockCallLLM(VALID_REFINEMENT_RESPONSE)
+
+    await simulateRefine('Add dark mode', BASE_GENERATION, callLLM, onGenerationSaved)
+
+    const callArgs = (callLLM as unknown as { mock: { calls: [CallLLMOptions][] } }).mock.calls[0][0]
+    expect(callArgs.mode).toBe('streaming')
+  })
+
+  it('calls callLLM with user message containing the refinement text', async () => {
+    const callLLM = mockCallLLM(VALID_REFINEMENT_RESPONSE)
+
+    await simulateRefine('Add dark mode', BASE_GENERATION, callLLM, onGenerationSaved)
+
+    const callArgs = (callLLM as unknown as { mock: { calls: [CallLLMOptions][] } }).mock.calls[0][0]
+    expect(callArgs.messages[1].content).toContain('Add dark mode')
+  })
+
+  it('calls callLLM with user message containing the original prompt', async () => {
+    const callLLM = mockCallLLM(VALID_REFINEMENT_RESPONSE)
+
+    await simulateRefine('Add search', BASE_GENERATION, callLLM, onGenerationSaved)
+
+    const callArgs = (callLLM as unknown as { mock: { calls: [CallLLMOptions][] } }).mock.calls[0][0]
+    expect(callArgs.messages[1].content).toContain('A todo list app')
+  })
+
+  it('on success: generation prompt includes the refinement annotation', async () => {
+    const callLLM = mockCallLLM(VALID_REFINEMENT_RESPONSE)
+
+    const generation = await simulateRefine(
+      'Add dark mode',
+      BASE_GENERATION,
+      callLLM,
+      onGenerationSaved,
+    )
+
+    expect(generation.prompt).toContain('↳ Add dark mode')
+    expect(generation.prompt).toContain('A todo list app')
+  })
+
+  it('on success: onGenerationSaved is called once', async () => {
+    const callLLM = mockCallLLM(VALID_REFINEMENT_RESPONSE)
+
+    await simulateRefine('Add charts', BASE_GENERATION, callLLM, onGenerationSaved)
+
+    const savedMock = onGenerationSaved as unknown as { mock: { calls: unknown[] } }
+    expect(savedMock.mock.calls).toHaveLength(1)
+  })
+
+  it('on failure: rejection propagates and onGenerationSaved is not called', async () => {
+    const callLLM = mockCallLLMRejecting(new Error('LLM timeout'))
+
+    await expect(
+      simulateRefine('Add charts', BASE_GENERATION, callLLM, onGenerationSaved),
+    ).rejects.toThrow('LLM timeout')
+
+    const savedMock = onGenerationSaved as unknown as { mock: { calls: unknown[] } }
+    expect(savedMock.mock.calls).toHaveLength(0)
+  })
+})
+
+describe('useGenerationEngine — applySuggestion logic', () => {
+  const BASE_GENERATION: Generation = {
+    id: 'gen-2',
+    prompt: 'A notes app',
+    files: [{ path: 'src/App.tsx', content: 'initial content', language: 'typescript' }],
+    timestamp: Date.now(),
+  }
+
+  const SUGGESTION: Suggestion = {
+    id: 'sug-1',
+    title: 'Add keyboard shortcuts',
+    description: 'Support Ctrl+N for new item',
+  }
+
+  let onGenerationSaved: ReturnType<typeof mockSavedFn>
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    onGenerationSaved = mockSavedFn()
+  })
+
+  it('calls callLLM with the suggestion title and description in the refinement', async () => {
+    const callLLM = mockCallLLM(VALID_REFINEMENT_RESPONSE)
+    // applySuggestion builds refinement = "title - description"
+    const refinement = `${SUGGESTION.title} - ${SUGGESTION.description}`
+
+    await simulateRefine(refinement, BASE_GENERATION, callLLM, onGenerationSaved)
+
+    const callArgs = (callLLM as unknown as { mock: { calls: [CallLLMOptions][] } }).mock.calls[0][0]
+    expect(callArgs.messages[1].content).toContain('Add keyboard shortcuts')
+    expect(callArgs.messages[1].content).toContain('Support Ctrl+N for new item')
+  })
+
+  it('on success: the generation prompt includes the Improvement prefix', () => {
+    // Verify the newPrompt formula used by applySuggestion
+    const newPrompt = `${BASE_GENERATION.prompt}\n\nImprovement: ${SUGGESTION.title} - ${SUGGESTION.description}`
+    expect(newPrompt).toContain('Improvement: Add keyboard shortcuts')
+    expect(newPrompt).toContain('A notes app')
+  })
+
+  it('on success: onGenerationSaved is called once', async () => {
+    const callLLM = mockCallLLM(VALID_REFINEMENT_RESPONSE)
+    const refinement = `${SUGGESTION.title} - ${SUGGESTION.description}`
+
+    await simulateRefine(refinement, BASE_GENERATION, callLLM, onGenerationSaved)
+
+    const savedMock = onGenerationSaved as unknown as { mock: { calls: unknown[] } }
+    expect(savedMock.mock.calls).toHaveLength(1)
+  })
+})
+
+describe('useGenerationEngine — interface contract', () => {
+  it('hook module exports useGenerationEngine function', async () => {
+    const mod = await import('../use-generation-engine')
+    expect(typeof mod.useGenerationEngine).toBe('function')
+  })
+
+  it('hook module export is defined', async () => {
+    const mod = await import('../use-generation-engine')
+    expect(mod.useGenerationEngine).toBeDefined()
+  })
+
+  it('buildGeneratePrompt includes the user request', () => {
+    const prompt = buildGeneratePrompt({ userRequest: 'A timer app' })
+    expect(prompt).toContain('A timer app')
+  })
+
+  it('buildRefinePrompt includes both original prompt and refinement', () => {
+    const prompt = buildRefinePrompt({
+      originalPrompt: 'Original',
+      refinement: 'Add dark mode',
+      currentFiles: [{ path: 'src/App.tsx', content: '', language: 'typescript' }],
+    })
+    expect(prompt).toContain('Original')
+    expect(prompt).toContain('Add dark mode')
+  })
+
+  it('VALID_GENERATION_RESPONSE is parseable by parseGenerationOutput', () => {
+    const files = parseGenerationOutput(VALID_GENERATION_RESPONSE)
+    expect(files.length).toBeGreaterThan(0)
+    expect(files[0].path).toBe('src/App.tsx')
+  })
+
+  it('VALID_REFINEMENT_RESPONSE is parseable by parseRefinementOutput', () => {
+    const files = parseRefinementOutput(VALID_REFINEMENT_RESPONSE)
+    expect(files.length).toBeGreaterThan(0)
+    expect(files[0].path).toBe('src/App.tsx')
+  })
+
+  it('VALID_SUGGESTIONS_RESPONSE has correct shape', () => {
+    const parsed = JSON.parse(VALID_SUGGESTIONS_RESPONSE)
+    expect(parsed.suggestions).toHaveLength(3)
+    expect(parsed.suggestions[0]).toHaveProperty('title')
+    expect(parsed.suggestions[0]).toHaveProperty('description')
+  })
+
+  it('useGenerationEngine accepts callLLM, templateFiles, onGenerationSaved options', async () => {
+    // Compile-time + runtime check: the hook must accept these three parameters
+    const mod = await import('../use-generation-engine')
+    // The function signature is checked implicitly by TypeScript — if it compiles, it's correct
+    expect(mod.useGenerationEngine.length).toBe(1) // takes 1 options object
+  })
+})

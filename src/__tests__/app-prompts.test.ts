@@ -9,6 +9,12 @@ import { resolve } from 'path'
 
 const appTsx = readFileSync(resolve(__dirname, '../App.tsx'), 'utf-8')
 
+// ---------------------------------------------------------------------------
+// Story 2.4 — Inline prompts moved to prompt-builders.ts
+// AC #1/#2: JSON output format patterns now live in prompt-builders.ts
+// ---------------------------------------------------------------------------
+const promptBuilders = readFileSync(resolve(__dirname, '../lib/prompt-builders.ts'), 'utf-8')
+
 describe('App.tsx prompts — JSON output format (Story 1.2)', () => {
   it('should NOT contain markdown ### File: pattern in any prompt', () => {
     // AC #5: All markdown file block format instructions must be replaced with JSON.
@@ -25,16 +31,24 @@ describe('App.tsx prompts — JSON output format (Story 1.2)', () => {
     expect(promptMatches).toBeNull()
   })
 
-  it('handleGenerate prompt should instruct the LLM to return { "files": [...] }', () => {
-    // AC #1
-    expect(appTsx).toMatch(/"files":\s*\[/)
+  it('prompt-builders.ts should instruct the LLM to return { "files": [...] } (Story 2.4)', () => {
+    // AC #1 — pattern now lives in prompt-builders.ts (OUTPUT_FORMAT_RULES / buildGeneratePrompt)
+    expect(promptBuilders).toMatch(/"files":\s*\[/)
   })
 
-  it('handleApplySuggestion and handleRefine prompts should instruct LLM to return { "changes": [...] }', () => {
-    // AC #2 — there should be at least 2 occurrences of "changes": [ (one per handler)
-    const matches = appTsx.match(/"changes":\s*\[/g)
+  it('prompt-builders.ts should instruct LLM to return { "changes": [...] } (Story 2.4)', () => {
+    // AC #2 — buildRefinePrompt uses "changes": [ in prompt-builders.ts
+    const matches = promptBuilders.match(/"changes":\s*\[/g)
     expect(matches).not.toBeNull()
-    expect(matches!.length).toBeGreaterThanOrEqual(2)
+    expect(matches!.length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('App.tsx should NOT contain inline LLM prompt template literals (Story 2.4)', () => {
+    // Verify no large inline prompts remain — App.tsx must use builder calls only
+    expect(appTsx).not.toMatch(/generationPromptText\s*=\s*`/)
+    expect(appTsx).not.toMatch(/refinePromptText\s*=\s*`/)
+    expect(appTsx).not.toMatch(/promptText\s*=\s*`/)
+    expect(appTsx).not.toMatch(/reviewPrompt\s*=\s*`/)
   })
 
   it('should NOT contain the old markdown code fence output format example', () => {
@@ -45,7 +59,7 @@ describe('App.tsx prompts — JSON output format (Story 1.2)', () => {
   })
 
   it('generateSuggestions prompt should still request JSON suggestions (no regression)', () => {
-    // AC #3 — verify suggestion prompt unchanged
-    expect(appTsx).toMatch(/suggestions/)
+    // AC #3 — verify suggestion prompt still exists (now via buildSuggestionPrompt in prompt-builders.ts)
+    expect(promptBuilders).toMatch(/suggestions/)
   })
 })

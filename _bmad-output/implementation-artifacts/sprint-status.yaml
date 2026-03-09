@@ -54,14 +54,14 @@ development_status:
   # EPIC 2 — Prompt Builder Layer & Architecture Refactor
   # Priority: 2 (Critical) | FRs: FR2, FR6, FR12 | NFRs: NFR1, NFR6, NFR7
   # ─────────────────────────────────────────────────────────────────────────────
-  epic-2: in-progress
-  2-1-create-prompt-builders-ts-service: ready-for-dev
-  2-2-implement-buildsystemprompt: ready-for-dev
-  2-3-implement-task-prompt-builders: ready-for-dev
-  2-4-replace-inline-prompts-in-app-tsx: ready-for-dev
-  2-5-create-usegenerationengine-hook: ready-for-dev
-  2-6-create-usetemplatefiles-and-usesuggestionsengine-hooks: ready-for-dev
-  2-7-create-response-parser-ts-service: ready-for-dev
+  epic-2: done
+  2-1-create-prompt-builders-ts-service: review
+  2-2-implement-buildsystemprompt: review
+  2-3-implement-task-prompt-builders: review
+  2-4-replace-inline-prompts-in-app-tsx: review
+  2-5-create-usegenerationengine-hook: review
+  2-6-create-usetemplatefiles-and-usesuggestionsengine-hooks: review
+  2-7-create-response-parser-ts-service: review
   epic-2-retrospective: optional
 
   # ─────────────────────────────────────────────────────────────────────────────

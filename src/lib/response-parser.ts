@@ -1,5 +1,5 @@
 import type { TemplateFile } from '@/lib/template-loader'
-import type { GenerationOutput, RefinementOutput } from '@/types'
+import type { GenerationOutput, RefinementOutput, Suggestion } from '@/types'
 
 // ---------------------------------------------------------------------------
 // response-parser.ts
@@ -115,4 +115,30 @@ export function parseRefinementOutput(raw: string): TemplateFile[] {
       path.endsWith('.ts') && !path.endsWith('.tsx') && hasJSX ? path + 'x' : path
     return { path: normalizedPath, content, language: ext2lang(normalizedPath) }
   })
+}
+
+/**
+ * Parse a suggestions LLM response (`{ "suggestions": [...] }`) into Suggestion[].
+ *
+ * Used by useSuggestionsEngine (Story 2.6).
+ * - Validates suggestions is a non-empty array
+ * - Adds a unique `id` field to each suggestion
+ * - Throws a descriptive Error if suggestions is missing or empty.
+ */
+export function parseSuggestions(raw: string): Suggestion[] {
+  const cleaned = extractJSON(raw)
+  let data: { suggestions: Array<{ title: string; description: string }> }
+  try {
+    data = JSON.parse(cleaned)
+  } catch (e) {
+    throw new Error(`Suggestions response is not valid JSON: ${(e as Error).message}`)
+  }
+  if (!data.suggestions || !Array.isArray(data.suggestions) || data.suggestions.length === 0) {
+    throw new Error('LLM returned no suggestions')
+  }
+  return data.suggestions.map((s, idx) => ({
+    id: `${Date.now()}-${idx}`,
+    title: s.title,
+    description: s.description,
+  }))
 }
