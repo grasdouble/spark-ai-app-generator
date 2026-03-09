@@ -1,6 +1,6 @@
 # Story 1.3: Replace parseFileBlocks() with a JSON response parser
 
-Status: ready-for-dev
+Status: review
 
 ## Story
 
@@ -18,30 +18,30 @@ so that file extraction has zero regex heuristics and fails clearly when the LLM
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: Create `parseGenerationOutput` function (AC: #1, #2, #3, #4)
-  - [ ] Create `src/lib/response-parser.ts` (or add to existing lib)
-  - [ ] Implement `parseGenerationOutput(raw: string): TemplateFile[]`
-  - [ ] Call `extractJSON(raw)` first to strip optional markdown fences
-  - [ ] Call `JSON.parse()` on the cleaned string
-  - [ ] Validate that `data.files` is a non-empty array
-  - [ ] Throw `Error('LLM returned no files: ...')` with descriptive message if invalid
-  - [ ] Apply `.ts` → `.tsx` normalization for JSX-containing files (copy logic from `parseFileBlocks`)
-  - [ ] Derive `language` from file extension (copy `ext2lang` logic from `parseFileBlocks`)
-- [ ] Task 2: Update `App.tsx` to use `parseGenerationOutput` (AC: #5)
-  - [ ] Import `parseGenerationOutput` from `src/lib/response-parser.ts`
-  - [ ] Replace `parseFileBlocks(result)` call in `handleGenerate` with `parseGenerationOutput(result)`
-  - [ ] Move `extractJSON` helper from App.tsx to `response-parser.ts` (or keep in App.tsx temporarily)
-  - [ ] Delete `parseFileBlocks` function from `App.tsx`
-- [ ] Task 3: Update `handleApplySuggestion` and `handleRefine` to use appropriate parser (AC: #1, #2)
-  - [ ] For refinements that use `{ "changes": [...] }` format: use `parseRefinementOutput` (stub or implement)
-  - [ ] If `parseRefinementOutput` not yet ready, use `parseGenerationOutput` with a fallback
-- [ ] Task 4: Write unit tests for `parseGenerationOutput` (AC: #1, #2, #3, #4)
-  - [ ] Test: valid JSON `{ files: [...] }` → returns `TemplateFile[]`
-  - [ ] Test: JSON wrapped in markdown fences → still parsed correctly
-  - [ ] Test: missing `files` key → throws descriptive error
-  - [ ] Test: empty `files` array → throws descriptive error
-  - [ ] Test: `.ts` file with JSX content → normalized to `.tsx`
-  - [ ] Test: CSS file → language set to `'css'`
+- [x] Task 1: Create `parseGenerationOutput` function (AC: #1, #2, #3, #4)
+  - [x] Create `src/lib/response-parser.ts` (or add to existing lib)
+  - [x] Implement `parseGenerationOutput(raw: string): TemplateFile[]`
+  - [x] Call `extractJSON(raw)` first to strip optional markdown fences
+  - [x] Call `JSON.parse()` on the cleaned string
+  - [x] Validate that `data.files` is a non-empty array
+  - [x] Throw `Error('LLM returned no files: ...')` with descriptive message if invalid
+  - [x] Apply `.ts` → `.tsx` normalization for JSX-containing files (copy logic from `parseFileBlocks`)
+  - [x] Derive `language` from file extension (copy `ext2lang` logic from `parseFileBlocks`)
+- [x] Task 2: Update `App.tsx` to use `parseGenerationOutput` (AC: #5)
+  - [x] Import `parseGenerationOutput` from `src/lib/response-parser.ts`
+  - [x] Replace `parseFileBlocks(result)` call in `handleGenerate` with `parseGenerationOutput(result)`
+  - [x] Move `extractJSON` helper from App.tsx to `response-parser.ts` (or keep in App.tsx temporarily)
+  - [x] Delete `parseFileBlocks` function from `App.tsx`
+- [x] Task 3: Update `handleApplySuggestion` and `handleRefine` to use appropriate parser (AC: #1, #2)
+  - [x] For refinements that use `{ "changes": [...] }` format: use `parseRefinementOutput` (stub or implement)
+  - [x] If `parseRefinementOutput` not yet ready, use `parseGenerationOutput` with a fallback
+- [x] Task 4: Write unit tests for `parseGenerationOutput` (AC: #1, #2, #3, #4)
+  - [x] Test: valid JSON `{ files: [...] }` → returns `TemplateFile[]`
+  - [x] Test: JSON wrapped in markdown fences → still parsed correctly
+  - [x] Test: missing `files` key → throws descriptive error
+  - [x] Test: empty `files` array → throws descriptive error
+  - [x] Test: `.ts` file with JSX content → normalized to `.tsx`
+  - [x] Test: CSS file → language set to `'css'`
 
 ## Dev Notes
 
@@ -141,8 +141,25 @@ github-copilot/claude-sonnet-4.6
 
 ### Debug Log References
 
+None.
+
 ### Completion Notes List
+
+- Created `src/lib/response-parser.ts` with 3 exported functions: `extractJSON`, `parseGenerationOutput`, `parseRefinementOutput`
+- `extractJSON` moved from App.tsx into response-parser.ts (used by generateSuggestions still via import)
+- `parseFileBlocks` fully deleted from App.tsx (AC #5)
+- `handleGenerate` now uses `parseGenerationOutput(result)` — throws on malformed JSON
+- `handleApplySuggestion` and `handleRefine` now use `parseRefinementOutput(result)` for `{ "changes": [...] }` format
+- `generateSuggestions` uses `extractJSON` directly (already used JSON.parse — no change needed)
+- 15 unit tests in `src/lib/__tests__/response-parser.test.ts` covering all ACs
+- All 27 tests pass (no regressions)
 
 ### File List
 
+- `src/lib/response-parser.ts` — created (extractJSON, parseGenerationOutput, parseRefinementOutput)
+- `src/lib/__tests__/response-parser.test.ts` — created (15 unit tests)
+- `src/App.tsx` — modified (removed parseFileBlocks, removed extractJSON, added import, updated 3 call sites)
+
 ### Change Log
+
+- 2026-03-09: Created response-parser.ts; deleted parseFileBlocks from App.tsx; replaced all 3 call sites with JSON parsers

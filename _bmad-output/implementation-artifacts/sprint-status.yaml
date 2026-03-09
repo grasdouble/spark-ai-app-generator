@@ -43,11 +43,11 @@ development_status:
   # Priority: 1 (Critical) | FRs: FR1, FR8, FR19 | NFRs: NFR2, NFR3
   # ─────────────────────────────────────────────────────────────────────────────
   epic-1: in-progress
-  1-1-define-json-output-schema: ready-for-dev
-  1-2-update-generation-prompts-to-request-json: ready-for-dev
-  1-3-replace-parsefileblocks-with-json-parser: ready-for-dev
-  1-4-refactor-callllm-to-support-explicit-modes: ready-for-dev
-  1-5-replace-recursive-retry-with-exponential-backoff: ready-for-dev
+  1-1-define-json-output-schema: review
+  1-2-update-generation-prompts-to-request-json: review
+  1-3-replace-parsefileblocks-with-json-parser: review
+  1-4-refactor-callllm-to-support-explicit-modes: review
+  1-5-replace-recursive-retry-with-exponential-backoff: review
   epic-1-retrospective: optional
 
   # ─────────────────────────────────────────────────────────────────────────────

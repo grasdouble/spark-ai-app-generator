@@ -1,6 +1,6 @@
 # Story 1.2: Update all generation prompts to request JSON output
 
-Status: ready-for-dev
+Status: review
 
 ## Story
 
@@ -18,21 +18,21 @@ so that file extraction is deterministic and does not rely on markdown heuristic
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: Update `handleGenerate` prompt in `App.tsx` to request JSON output (AC: #1, #5)
-  - [ ] Replace the markdown "### File: `path`" output instruction with JSON format instruction
-  - [ ] Ensure the prompt says: "Return a JSON object: `{ \"files\": [{ \"path\": \"...\", \"content\": \"...\" }] }`"
-  - [ ] Remove all markdown code fence format examples from the prompt
-  - [ ] Ensure `response_format: { type: 'json_object' }` is passed when supportsJsonFormat is true
-- [ ] Task 2: Update `handleApplySuggestion` prompt in `App.tsx` to request JSON output (AC: #2, #5)
-  - [ ] Replace markdown output format with: "Return ONLY modified files as: `{ \"changes\": [{ \"path\": \"...\", \"content\": \"...\" }] }`"
-  - [ ] Remove markdown file block format instructions from this prompt
-- [ ] Task 3: Update `handleRefine` prompt in `App.tsx` to request JSON output (AC: #2, #5)
-  - [ ] Replace markdown output format with `{ "changes": [...] }` instruction
-  - [ ] Remove `### File: \`path\`` examples from this prompt
-- [ ] Task 4: Verify suggestion prompt already uses JSON (AC: #3)
-  - [ ] Confirm `generateSuggestions` prompt already requests JSON (it does — verify no regression)
-- [ ] Task 5: Write integration tests verifying no markdown instructions remain (AC: #5)
-  - [ ] Check that prompt strings contain no `### File:` patterns
+- [x] Task 1: Update `handleGenerate` prompt in `App.tsx` to request JSON output (AC: #1, #5)
+  - [x] Replace the markdown "### File: `path`" output instruction with JSON format instruction
+  - [x] Ensure the prompt says: "Return a JSON object: `{ \"files\": [{ \"path\": \"...\", \"content\": \"...\" }] }`"
+  - [x] Remove all markdown code fence format examples from the prompt
+  - [x] Ensure `response_format: { type: 'json_object' }` is passed when supportsJsonFormat is true
+- [x] Task 2: Update `handleApplySuggestion` prompt in `App.tsx` to request JSON output (AC: #2, #5)
+  - [x] Replace markdown output format with: "Return ONLY modified files as: `{ \"changes\": [{ \"path\": \"...\", \"content\": \"...\" }] }`"
+  - [x] Remove markdown file block format instructions from this prompt
+- [x] Task 3: Update `handleRefine` prompt in `App.tsx` to request JSON output (AC: #2, #5)
+  - [x] Replace markdown output format with `{ "changes": [...] }` instruction
+  - [x] Remove `### File: \`path\`` examples from this prompt
+- [x] Task 4: Verify suggestion prompt already uses JSON (AC: #3)
+  - [x] Confirm `generateSuggestions` prompt already requests JSON (it does — verify no regression)
+- [x] Task 5: Write integration tests verifying no markdown instructions remain (AC: #5)
+  - [x] Check that prompt strings contain no `### File:` patterns
 
 ## Dev Notes
 
@@ -127,8 +127,24 @@ github-copilot/claude-sonnet-4.6
 
 ### Debug Log References
 
+None.
+
 ### Completion Notes List
+
+- Replaced markdown `### File: \`path\`` format instruction in `handleGenerate` with JSON `{ "files": [...] }` format
+- Replaced markdown format in `handleApplySuggestion` with JSON `{ "changes": [...] }` format
+- Replaced markdown format in `handleRefine` with JSON `{ "changes": [...] }` format
+- `generateSuggestions` already uses JSON — no change needed (AC #3 verified)
+- All CRITICAL RULES (import syntax, TS event handler syntax, JSX rules) preserved
+- Note: `response_format: { type: 'json_object' }` was already wired in `callLLM` for non-streaming mode — no additional change needed for AC #4
+- Note: `parseFileBlocks` still exists in App.tsx — will be removed in Story 1.3
+- Test: `src/__tests__/app-prompts.test.ts` created with 5 tests (all pass)
 
 ### File List
 
+- `src/App.tsx` — modified (3 prompt blocks updated: handleGenerate, handleApplySuggestion, handleRefine)
+- `src/__tests__/app-prompts.test.ts` — created (5 integration tests)
+
 ### Change Log
+
+- 2026-03-09: Replaced all markdown file-block prompt instructions with JSON format in App.tsx; created integration tests

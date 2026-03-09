@@ -1,6 +1,6 @@
 # Story 1.1: Define the JSON output schema for file generation
 
-Status: ready-for-dev
+Status: review
 
 ## Story
 
@@ -16,15 +16,15 @@ so that the parser has a well-defined contract and generated files are consisten
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: Add `GenerationOutput` type to `src/types/index.ts` (AC: #1)
-  - [ ] Define `GenerationOutput` interface: `{ files: Array<{ path: string; content: string }> }`
-  - [ ] Export it from `src/types/index.ts`
-- [ ] Task 2: Add `RefinementOutput` type to `src/types/index.ts` (AC: #2)
-  - [ ] Define `RefinementOutput` interface: `{ changes: Array<{ path: string; content: string }> }`
-  - [ ] Export it from `src/types/index.ts`
-- [ ] Task 3: Write unit tests for the new types (AC: #1, #2, #3)
-  - [ ] Create `src/types/__tests__/index.test.ts`
-  - [ ] Verify shape assignability (TypeScript compile-time check + runtime shape tests)
+- [x] Task 1: Add `GenerationOutput` type to `src/types/index.ts` (AC: #1)
+  - [x] Define `GenerationOutput` interface: `{ files: Array<{ path: string; content: string }> }`
+  - [x] Export it from `src/types/index.ts`
+- [x] Task 2: Add `RefinementOutput` type to `src/types/index.ts` (AC: #2)
+  - [x] Define `RefinementOutput` interface: `{ changes: Array<{ path: string; content: string }> }`
+  - [x] Export it from `src/types/index.ts`
+- [x] Task 3: Write unit tests for the new types (AC: #1, #2, #3)
+  - [x] Create `src/types/__tests__/index.test.ts`
+  - [x] Verify shape assignability (TypeScript compile-time check + runtime shape tests)
 
 ## Dev Notes
 
@@ -83,8 +83,24 @@ github-copilot/claude-sonnet-4.6
 
 ### Debug Log References
 
+None — implementation straightforward.
+
 ### Completion Notes List
+
+- Added `GenerationOutput` interface (files array without language field — derived at parse time per Story 1.3)
+- Added `RefinementOutput` interface (changes array for incremental refinements per Story 5.4)
+- Installed `vitest` as dev dependency (was missing from project)
+- Created `src/types/__tests__/index.test.ts` with 7 tests covering shape assignability, empty arrays, string types, and absence of `language` field
+- All 7 tests pass (RED → GREEN cycle followed)
+- No existing types modified
 
 ### File List
 
+- `src/types/index.ts` — modified (added `GenerationOutput`, `RefinementOutput`)
+- `src/types/__tests__/index.test.ts` — created (7 unit tests)
+- `package.json` — modified (added `vitest` dev dependency)
+- `pnpm-lock.yaml` — modified (lockfile updated for vitest)
+
 ### Change Log
+
+- 2026-03-09: Added `GenerationOutput` and `RefinementOutput` interfaces to `src/types/index.ts`; created unit tests; installed vitest

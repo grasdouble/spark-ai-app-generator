@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal, DownloadSimple, Key, PaperPlaneTilt, Check as CheckIcon, Plus } from '@phosphor-icons/react'
 import { useLocalStorage } from '@/hooks/use-local-storage'
 import { toast } from 'sonner'
-import type { Generation, Suggestion, GitHubUser } from '@/types'
+import type { Generation, Suggestion, GitHubUser, CallLLMOptions } from '@/types'
 import { FileTree } from '@/components/FileTree'
 import { CodeViewer } from '@/components/CodeViewer'
 import { SuggestionCard } from '@/components/SuggestionCard'
@@ -20,6 +20,8 @@ import { LivePreview } from '@/components/LivePreview'
 import { exportAsZip } from '@/lib/export'
 import { loadTemplateFiles, getTemplateStructureDescription, type TemplateFile } from '@/lib/template-loader'
 import { reviewGeneratedFiles } from '@/lib/code-reviewer'
+import { parseGenerationOutput, parseRefinementOutput, extractJSON } from '@/lib/response-parser'
+import { computeBackoffMs } from '@/lib/retry'
 
 interface CatalogModel {
   id: string
@@ -183,65 +185,6 @@ export default function App() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user])
 
-  // Strip markdown code fences that LLMs sometimes wrap JSON in: ```json ... ```
-  const extractJSON = (raw: string): string => {
-    const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/)
-    return fenced ? fenced[1].trim() : raw.trim()
-  }
-
-  // Parse files from the LLM response.
-  // Handles the two formats models actually output:
-  //   A) Markdown headings: "### File: `src/App.tsx`" or "### `src/App.tsx`" followed by a code fence
-  //   B) Delimiter blocks:  "=== FILE: src/App.tsx ===" ... "=== END FILE ==="
-  const parseFileBlocks = (raw: string): TemplateFile[] => {
-    const files: TemplateFile[] = []
-    const ext2lang = (p: string) => {
-      const ext = p.split('.').pop() ?? ''
-      return ['tsx', 'ts'].includes(ext) ? 'typescript' : ext === 'css' ? 'css' : ext === 'html' ? 'html' : 'text'
-    }
-    // Regex that matches a "file header" line:
-    //   ### File: `src/App.tsx`  |  ## `src/index.css`  |  **File: src/App.tsx**  |  === FILE: src/App.tsx ===
-    // Captures the path in group 1.
-    const headerRe = /^[ \t]*(?:#{1,4}[ \t]+(?:[Ff]ile:[ \t]*)?|\*{1,2}(?:[Ff]ile:[ \t]*)?|===[ \t]*FILE:[ \t]*)[`*]?([^\n`*=]{3,}?)[`*=\s]*$/m
-    // Split raw text at every occurrence of a file header line
-    // We do this by finding each match position and slicing manually
-    const positions: { index: number; path: string }[] = []
-    const scanRe = /(?:^|\n)([ \t]*(?:#{1,4}[ \t]+(?:[Ff]ile:[ \t]*)?|\*{1,2}(?:[Ff]ile:[ \t]*)?|===[ \t]*FILE:[ \t]*)[`*]?([^\n`*=]{3,}?)[`*=\s]*)(\n|$)/g
-    let sm
-    while ((sm = scanRe.exec(raw)) !== null) {
-      const path = sm[2].trim()
-      if (path.includes('.') && (path.includes('/') || path.endsWith('.tsx') || path.endsWith('.ts') || path.endsWith('.css'))) {
-        positions.push({ index: sm.index + (sm[0].startsWith('\n') ? 1 : 0), path })
-      }
-    }
-    for (let i = 0; i < positions.length; i++) {
-      const { path } = positions[i]
-      const start = positions[i].index
-      const end = i + 1 < positions.length ? positions[i + 1].index : raw.length
-      const section = raw.slice(start, end)
-      // Extract content from the first code fence in this section, or fall back to raw text
-      const fenceMatch = section.match(/```[\w-]*\n([\s\S]*?)(?:\n```|$)/)
-      let content: string
-      if (fenceMatch) {
-        content = fenceMatch[1].trimEnd()
-      } else {
-        // No fence — take everything after the first line, strip any trailing END markers
-        const afterHeader = section.slice(section.indexOf('\n') + 1)
-        content = afterHeader.replace(/\n?===\s*(?:END FILE|END)\s*===.*/s, '').trim()
-      }
-      if (path && content) {
-        // Normalize: a .ts file that contains JSX must use .tsx extension
-        // (LLMs sometimes output `App.ts` instead of `App.tsx`)
-        const hasJSX = /<[A-Za-z][A-Za-z0-9.]*[\s/>]/.test(content)
-        const normalizedPath = path.endsWith('.ts') && !path.endsWith('.tsx') && hasJSX
-          ? path + 'x'
-          : path
-        files.push({ path: normalizedPath, content, language: ext2lang(normalizedPath) })
-      }
-    }
-    return files
-  }
-
   const fetchModels = async (token: string) => {
     // Serve from cache if fresh (avoids a network round-trip on every page load)
     const cached = readModelsCache()
@@ -272,69 +215,92 @@ export default function App() {
     }
   }
 
-  const callLLM = async (
-    prompt: string,
-    _large = false,
-    onChunk?: (partial: string) => void
-  ): Promise<string> => {
+  const callLLM = async ({
+    mode,
+    messages,
+    onChunk,
+  }: CallLLMOptions): Promise<string> => {
+    const MAX_RETRIES = 3
+    const BASE_DELAY_MS = 1000
+
     const resolvedId = selectedModel === 'custom'
       ? customModelId.trim()
       : selectedModel
     if (!resolvedId) throw new Error('Please select a model')
     const modelDef = models.find(m => m.id === resolvedId)
-    const useStream = !!onChunk
-    const supportsJsonFormat = !useStream && (modelDef?.publisher?.toLowerCase().includes('openai') ?? false)
-    const res = await fetch('https://models.github.ai/inference/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${user!.pat}`,
-      },
-      body: JSON.stringify({
-        model: resolvedId,
-        messages: [{ role: 'user', content: prompt }],
-        stream: useStream,
-        ...(supportsJsonFormat ? { response_format: { type: 'json_object' } } : {}),
-      }),
-    })
-    // Handle rate limiting: respect Retry-After and retry once
-    if (res.status === 429) {
-      const retryAfter = parseInt(res.headers.get('Retry-After') ?? '5', 10)
-      const waitMs = (isNaN(retryAfter) ? 5 : retryAfter) * 1000
-      await new Promise(resolve => setTimeout(resolve, waitMs))
-      return callLLM(prompt, _large, onChunk)
-    }
-    if (!res.ok) {
-      const text = await res.text().catch(() => res.statusText)
-      throw new Error(`GitHub Models error ${res.status}: ${text}`)
-    }
-    if (!useStream) {
-      const data = await res.json()
-      return data.choices[0].message.content as string
-    }
-    const reader = res.body!.getReader()
-    const decoder = new TextDecoder()
-    let fullContent = ''
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      const raw = decoder.decode(value, { stream: true })
-      for (const line of raw.split('\n')) {
-        if (!line.startsWith('data: ')) continue
-        const payload = line.slice(6).trim()
-        if (payload === '[DONE]') continue
-        try {
-          const json = JSON.parse(payload)
-          const delta = json.choices?.[0]?.delta?.content
-          if (delta) {
-            fullContent += delta
-            onChunk(fullContent)
-          }
-        } catch {}
+    const useStream = mode === 'streaming'
+    const supportsJsonFormat = mode === 'json' && !useStream && (modelDef?.publisher?.toLowerCase().includes('openai') ?? false)
+
+    const startMs = performance.now()
+
+    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+      const res = await fetch('https://models.github.ai/inference/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${user!.pat}`,
+        },
+        body: JSON.stringify({
+          model: resolvedId,
+          messages,
+          stream: useStream,
+          ...(supportsJsonFormat ? { response_format: { type: 'json_object' } } : {}),
+        }),
+      })
+
+      if (res.status === 429) {
+        if (attempt === MAX_RETRIES) {
+          const durationMs = Math.round(performance.now() - startMs)
+          console.error('callLLM failed', { model: resolvedId, status: 429, durationMs })
+          throw new Error('Rate limited: max retries exceeded after 3 attempts')
+        }
+        const retryAfterHeader = res.headers.get('Retry-After')
+        const waitMs = computeBackoffMs(attempt, retryAfterHeader, BASE_DELAY_MS)
+        await new Promise(resolve => setTimeout(resolve, waitMs))
+        continue
       }
+
+      if (!res.ok) {
+        const durationMs = Math.round(performance.now() - startMs)
+        const text = await res.text().catch(() => res.statusText)
+        console.error('callLLM failed', { model: resolvedId, status: res.status, durationMs })
+        throw new Error(`GitHub Models error ${res.status}: ${text}`)
+      }
+
+      if (!useStream) {
+        const data = await res.json()
+        return data.choices[0].message.content as string
+      }
+
+      const reader = res.body!.getReader()
+      const decoder = new TextDecoder()
+      let fullContent = ''
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        const raw = decoder.decode(value, { stream: true })
+        for (const line of raw.split('\n')) {
+          if (!line.startsWith('data: ')) continue
+          const payload = line.slice(6).trim()
+          if (payload === '[DONE]') continue
+          try {
+            const json = JSON.parse(payload)
+            const delta = json.choices?.[0]?.delta?.content
+            if (delta) {
+              fullContent += delta
+              onChunk?.(fullContent)
+            }
+          } catch {}
+        }
+      }
+      return fullContent
     }
-    return fullContent
+
+    throw new Error('callLLM: unreachable')
   }
+
+  const callLLMForReview = (prompt: string, _large: boolean): Promise<string> =>
+    callLLM({ mode: 'json', messages: [{ role: 'user', content: prompt }] })
 
   const generateSuggestions = async (generation: Generation) => {
     // Delay to avoid hitting GitHub Models rate limits right after the main generation call
@@ -363,7 +329,7 @@ Example format:
   ]
 }`
 
-      const result = await callLLM(promptText, false)
+      const result = await callLLM({ mode: 'json', messages: [{ role: 'user', content: promptText }] })
       const parsed = JSON.parse(extractJSON(result))
       
       const mappedSuggestions: Suggestion[] = parsed.suggestions.map((s: { title: string; description: string }, idx: number) => ({
@@ -537,25 +503,22 @@ VALIDATION: Before returning code, verify:
 - EVERY opening tag has matching closing tag with SAME tag name
 - ALL self-closing tags end with />
 
-Output each file as a markdown section. Use this EXACT format:
-
-### File: \`src/App.tsx\`
-\`\`\`typescript
-<full file content here>
-\`\`\`
-
-### File: \`src/index.css\`
-\`\`\`css
-<full CSS content here>
-\`\`\`
-
 IMPORTANT: Files containing JSX MUST use the .tsx extension (e.g. src/App.tsx, src/components/MyComp.tsx). Never use .ts for files with JSX/HTML markup.
 
-Add additional sections only for custom components if needed.`
+Return ONLY a valid JSON object with this exact structure:
+{
+  "files": [
+    { "path": "src/App.tsx", "content": "full file content here" },
+    { "path": "src/index.css", "content": "full CSS content here" }
+  ]
+}
+Do NOT wrap in markdown code fences. Return raw JSON only. Add additional file entries only for custom components if needed.`
 
       setStreamingContent('')
-      const result = await callLLM(generationPromptText, true, (partial) => {
-        setStreamingContent(partial)
+      const result = await callLLM({
+        mode: 'streaming',
+        messages: [{ role: 'user', content: generationPromptText }],
+        onChunk: (partial) => { setStreamingContent(partial) },
       })
       setStreamingContent('')
 
@@ -563,11 +526,7 @@ Add additional sections only for custom components if needed.`
         throw new Error('Empty response from LLM')
       }
 
-      const generatedFiles = parseFileBlocks(result)
-      if (generatedFiles.length === 0) {
-        console.error('No file blocks found. Raw result:', result)
-        throw new Error('No files found in LLM response — unexpected format')
-      }
+      const generatedFiles = parseGenerationOutput(result)
       
       toast.info('Reviewing generated code for errors...')
       // const reviewResult = await reviewGeneratedFiles(generatedFiles, callLLM, 3)
@@ -751,25 +710,25 @@ VALIDATION: Before returning code, verify:
 - EVERY opening tag has matching closing tag with SAME tag name
 - ALL self-closing tags end with />
 
-Output each modified file as a markdown section:
-
-### File: \`src/App.tsx\`
-\`\`\`typescript
-<updated content here>
-\`\`\`
-
-Only include the files you modified.`
+Return ONLY a valid JSON object with this exact structure:
+{
+  "changes": [
+    { "path": "src/App.tsx", "content": "full updated file content here" }
+  ]
+}
+Return ONLY the files you are modifying. Do NOT wrap in markdown code fences. Return raw JSON only.`
 
       setStreamingContent('')
-      const result = await callLLM(generationPromptText, true, (partial) => {
-        setStreamingContent(partial)
+      const result = await callLLM({
+        mode: 'streaming',
+        messages: [{ role: 'user', content: generationPromptText }],
+        onChunk: (partial) => { setStreamingContent(partial) },
       })
       setStreamingContent('')
-      const parsedFiles = parseFileBlocks(result)
-      if (parsedFiles.length === 0) throw new Error('No files found in LLM response')
+      const parsedFiles = parseRefinementOutput(result)
 
       toast.info('Reviewing improved code for errors...')
-      const reviewResult = await reviewGeneratedFiles(parsedFiles, callLLM, 3)
+      const reviewResult = await reviewGeneratedFiles(parsedFiles, callLLMForReview, 3)
       
       if (reviewResult.totalIssues > 0) {
         if (reviewResult.passes > 1) {
@@ -858,25 +817,25 @@ CRITICAL RULES:
 
 ⚠️ JSX: self-closing tags end with />, arrow functions use =>, separate attributes with spaces.
 
-Output each modified file as a markdown section:
-
-### File: \`src/App.tsx\`
-\`\`\`typescript
-<updated content here>
-\`\`\`
-
-Only include the files you modified.`
+Return ONLY a valid JSON object with this exact structure:
+{
+  "changes": [
+    { "path": "src/App.tsx", "content": "full updated file content here" }
+  ]
+}
+Return ONLY the files you are modifying. Do NOT wrap in markdown code fences. Return raw JSON only.`
 
       setStreamingContent('')
-      const result = await callLLM(refinePromptText, true, (partial) => {
-        setStreamingContent(partial)
+      const result = await callLLM({
+        mode: 'streaming',
+        messages: [{ role: 'user', content: refinePromptText }],
+        onChunk: (partial) => { setStreamingContent(partial) },
       })
       setStreamingContent('')
 
-      const parsedFiles = parseFileBlocks(result)
-      if (parsedFiles.length === 0) throw new Error('No files found in LLM response')
+      const parsedFiles = parseRefinementOutput(result)
       toast.info('Reviewing refined code...')
-      const reviewResult = await reviewGeneratedFiles(parsedFiles, callLLM, 3)
+      const reviewResult = await reviewGeneratedFiles(parsedFiles, callLLMForReview, 3)
       if (reviewResult.totalIssues > 0) {
         toast.success(`Fixed ${reviewResult.totalIssues} syntax issue(s) in ${reviewResult.fixedFiles.length} file(s)`)
       }

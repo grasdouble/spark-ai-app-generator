@@ -25,3 +25,24 @@ export interface Suggestion {
   title: string
   description: string
 }
+
+// LLM output contract — shape the LLM MUST return for full file generation.
+// Note: no `language` field — language is derived from file extension at parse time (Story 1.3).
+export interface GenerationOutput {
+  files: Array<{ path: string; content: string }>
+}
+
+// LLM output contract for incremental refinements — only the changed files.
+export interface RefinementOutput {
+  changes: Array<{ path: string; content: string }>
+}
+
+// Options for the callLLM() function (Story 1.4).
+// mode: 'json'      → non-streamed, sets response_format when model supports it
+// mode: 'streaming' → SSE stream, calls onChunk with each accumulated delta
+// mode: 'text'      → non-streamed, plain text response (no special format)
+export interface CallLLMOptions {
+  mode: 'text' | 'json' | 'streaming'
+  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>
+  onChunk?: (partial: string) => void
+}
