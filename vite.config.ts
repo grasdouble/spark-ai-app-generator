@@ -22,4 +22,17 @@ export default defineConfig({
       '@': resolve(projectRoot, 'src')
     }
   },
+  server: {
+    allowedHosts: true,
+    proxy: {
+      '/github-models-proxy': {
+        target: 'https://models.github.ai',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/github-models-proxy/, ''),
+      },
+    },
+  },
+  optimizeDeps: {
+    exclude: ['esbuild-wasm', 'esbuild-wasm/esm/browser.min.js'],
+  },
 });

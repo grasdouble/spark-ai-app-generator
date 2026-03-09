@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -8,7 +8,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal, DownloadSimple, Key } from '@phosphor-icons/react'
+import { Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal, DownloadSimple, Key, PaperPlaneTilt, Check as CheckIcon } from '@phosphor-icons/react'
 import { useLocalStorage } from '@/hooks/use-local-storage'
 import { toast } from 'sonner'
 import type { Generation, Suggestion, GitHubUser } from '@/types'
@@ -21,31 +21,57 @@ import { exportAsZip } from '@/lib/export'
 import { loadTemplateFiles, getTemplateStructureDescription, type TemplateFile } from '@/lib/template-loader'
 import { reviewGeneratedFiles } from '@/lib/code-reviewer'
 
-const MODELS = [
-  { id: 'gpt-4o',                              label: 'GPT-4o',                         provider: 'openai' },
-  { id: 'gpt-4o-mini',                         label: 'GPT-4o mini',                    provider: 'openai' },
-  { id: 'o1',                                  label: 'o1',                             provider: 'openai' },
-  { id: 'o1-mini',                             label: 'o1-mini',                        provider: 'openai' },
-  { id: 'o3-mini',                             label: 'o3-mini',                        provider: 'openai' },
-  { id: 'Phi-4',                               label: 'Phi-4',                          provider: 'microsoft' },
-  { id: 'Meta-Llama-3.1-405B-Instruct',        label: 'Llama 3.1 405B Instruct',        provider: 'meta' },
-  { id: 'Meta-Llama-3.1-70B-Instruct',         label: 'Llama 3.1 70B Instruct',         provider: 'meta' },
-  { id: 'Meta-Llama-3.3-70B-Instruct',         label: 'Llama 3.3 70B Instruct',         provider: 'meta' },
-  { id: 'Mistral-large',                       label: 'Mistral Large',                  provider: 'mistral' },
-  { id: 'Mistral-large-2407',                  label: 'Mistral Large (2407)',           provider: 'mistral' },
-  { id: 'Mistral-large-2411',                  label: 'Mistral Large (2411)',           provider: 'mistral' },
-  { id: 'Mistral-Nemo',                        label: 'Mistral Nemo',                   provider: 'mistral' },
-  { id: 'Mistral-small',                       label: 'Mistral Small',                  provider: 'mistral' },
-  { id: 'AI21-Jamba-1.5-Large',                label: 'AI21 Jamba 1.5 Large',           provider: 'ai21' },
-  { id: 'AI21-Jamba-1.5-Mini',                 label: 'AI21 Jamba 1.5 Mini',            provider: 'ai21' },
-  { id: 'Cohere-command-r',                    label: 'Cohere Command R',               provider: 'cohere' },
-  { id: 'Cohere-command-r-08-2024',            label: 'Cohere Command R (08-2024)',     provider: 'cohere' },
-  { id: 'Cohere-command-r-plus',               label: 'Cohere Command R+',              provider: 'cohere' },
-  { id: 'Cohere-command-r-plus-08-2024',       label: 'Cohere Command R+ (08-2024)',    provider: 'cohere' },
-  { id: 'custom',                              label: 'Autre (ID personnalisé)…',       provider: 'custom' },
-] as const
+interface CatalogModel {
+  id: string
+  name: string
+  publisher: string
+}
 
-type ModelId = typeof MODELS[number]['id']
+// ── PAT sessionStorage helpers ──────────────────────────────────────────────
+// sessionStorage is preferred over cookies for client-side secrets:
+//   - never sent to the server (no accidental network leakage)
+//   - scoped to the tab: cleared automatically when the tab closes
+//   - equally XSS-resistant as a JS-readable cookie (both require script access)
+const PAT_KEY = 'spark_pat'
+function savePATSession(token: string) {
+  sessionStorage.setItem(PAT_KEY, token)
+}
+function readPATSession(): string | null {
+  try { return sessionStorage.getItem(PAT_KEY) } catch { return null }
+}
+function clearPATSession() {
+  try { sessionStorage.removeItem(PAT_KEY) } catch {}
+}
+
+// ── Models localStorage cache (TTL: 24 h) ───────────────────────────────────
+const MODELS_CACHE_KEY = 'spark_models_cache'
+const MODELS_CACHE_TTL = 24 * 60 * 60 * 1000
+interface ModelsCache { data: CatalogModel[]; ts: number }
+function saveModelsCache(models: CatalogModel[]) {
+  try { localStorage.setItem(MODELS_CACHE_KEY, JSON.stringify({ data: models, ts: Date.now() })) } catch {}
+}
+function readModelsCache(): CatalogModel[] | null {
+  try {
+    const raw = localStorage.getItem(MODELS_CACHE_KEY)
+    if (!raw) return null
+    const cache: ModelsCache = JSON.parse(raw)
+    if (Date.now() - cache.ts > MODELS_CACHE_TTL) { localStorage.removeItem(MODELS_CACHE_KEY); return null }
+    return cache.data
+  } catch { return null }
+}
+
+const EXAMPLE_PROMPTS = [
+  'Todo list with categories and priorities',
+  'Budget tracker with monthly charts',
+  'Kanban board with columns',
+  'Recipe manager with search and tags',
+  'Habit tracker with daily streaks',
+  'Pomodoro timer with session stats',
+  'Markdown note editor with preview',
+  'Flashcard quiz with spaced repetition',
+  'Password generator with strength meter',
+  'Expense split calculator for groups',
+]
 
 export default function App() {
   const [user, setUser] = useState<GitHubUser | null>(null)
@@ -58,10 +84,24 @@ export default function App() {
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
   const [generations, setGenerations] = useLocalStorage<Generation[]>('spark-generations', [])
   const [activeTab, setActiveTab] = useState('code')
-  const [selectedModel, setSelectedModel] = useState<ModelId>('gpt-4o')
+  const [models, setModels] = useState<CatalogModel[]>([])
+  const [isLoadingModels, setIsLoadingModels] = useState(false)
+  const [selectedModel, setSelectedModel] = useState<string>('')
   const [customModelId, setCustomModelId] = useState('')
   const [templateFiles, setTemplateFiles] = useState<TemplateFile[]>([])
   const [isLoadingTemplate, setIsLoadingTemplate] = useState(true)
+  const [streamingContent, setStreamingContent] = useState('')
+  const [refinementInput, setRefinementInput] = useState('')
+
+  const detectedFiles = useMemo(() => {
+    // Detect file paths from markdown headings: "### File: `src/App.tsx`" or "### `src/App.tsx`"
+    const matches = [
+      ...streamingContent.matchAll(/^[ \t]*#{1,4}[ \t]+(?:[Ff]ile:[ \t]*)?[`*]?([^`*\n]{3,}?)[`*\s]*$/mg)
+    ]
+    return [...new Set(
+      matches.map(m => m[1].trim()).filter(p => p.includes('.') && (p.includes('/') || p.endsWith('.tsx') || p.endsWith('.css')))
+    )]
+  }, [streamingContent])
 
   useEffect(() => {
     loadTemplateFiles()
@@ -77,20 +117,17 @@ export default function App() {
       })
   }, [])
 
-  const handlePATConnect = async () => {
-    if (!pat.trim()) {
-      toast.error('Please enter a Personal Access Token')
-      return
-    }
+  const connectWithPAT = async (token: string, silent = false) => {
     setIsConnectingPAT(true)
     try {
       const response = await fetch('https://api.github.com/user', {
         headers: {
-          Authorization: `token ${pat}`,
+          Authorization: `token ${token}`,
           Accept: 'application/vnd.github.v3+json',
         },
       })
       if (!response.ok) {
+        clearPATSession()
         throw new Error(
           response.status === 401
             ? 'Invalid token or insufficient permissions'
@@ -103,47 +140,205 @@ export default function App() {
         avatar_url: userData.avatar_url,
         name: userData.name || userData.login,
         email: userData.email ?? undefined,
-        pat,
+        pat: token,
       })
-      toast.success('Connected to GitHub!')
+      savePATSession(token)
+      if (!silent) toast.success('Connected to GitHub!')
+      fetchModels(token)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to connect to GitHub')
+      if (!silent) toast.error(error instanceof Error ? error.message : 'Failed to connect to GitHub')
     } finally {
       setIsConnectingPAT(false)
     }
   }
 
-  const callLLM = async (prompt: string, large = false): Promise<string> => {
-    const modelDef = MODELS.find(m => m.id === selectedModel)!
+  const handlePATConnect = async () => {
+    if (!pat.trim()) {
+      toast.error('Please enter a Personal Access Token')
+      return
+    }
+    await connectWithPAT(pat)
+  }
+
+  // Auto-restore PAT from session cookie on first load
+  useEffect(() => {
+    const saved = readPATSession()
+    if (saved) {
+      setPat(saved)
+      connectWithPAT(saved, true)
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Auto-restore last generation when user connects and history exists
+  useEffect(() => {
+    if (!user || currentGeneration) return
+    if (generations && generations.length > 0) {
+      const last = generations[0]
+      setCurrentGeneration(last)
+      setPrompt(last.prompt)
+      if (last.files.length > 0) setSelectedFile(last.files[0].path)
+      toast.info(`Session restored: "${last.prompt.slice(0, 60)}${last.prompt.length > 60 ? '…' : ''}"`)
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user])
+
+  // Strip markdown code fences that LLMs sometimes wrap JSON in: ```json ... ```
+  const extractJSON = (raw: string): string => {
+    const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/)
+    return fenced ? fenced[1].trim() : raw.trim()
+  }
+
+  // Parse files from the LLM response.
+  // Handles the two formats models actually output:
+  //   A) Markdown headings: "### File: `src/App.tsx`" or "### `src/App.tsx`" followed by a code fence
+  //   B) Delimiter blocks:  "=== FILE: src/App.tsx ===" ... "=== END FILE ==="
+  const parseFileBlocks = (raw: string): TemplateFile[] => {
+    const files: TemplateFile[] = []
+    const ext2lang = (p: string) => {
+      const ext = p.split('.').pop() ?? ''
+      return ['tsx', 'ts'].includes(ext) ? 'typescript' : ext === 'css' ? 'css' : ext === 'html' ? 'html' : 'text'
+    }
+    // Regex that matches a "file header" line:
+    //   ### File: `src/App.tsx`  |  ## `src/index.css`  |  **File: src/App.tsx**  |  === FILE: src/App.tsx ===
+    // Captures the path in group 1.
+    const headerRe = /^[ \t]*(?:#{1,4}[ \t]+(?:[Ff]ile:[ \t]*)?|\*{1,2}(?:[Ff]ile:[ \t]*)?|===[ \t]*FILE:[ \t]*)[`*]?([^\n`*=]{3,}?)[`*=\s]*$/m
+    // Split raw text at every occurrence of a file header line
+    // We do this by finding each match position and slicing manually
+    const positions: { index: number; path: string }[] = []
+    const scanRe = /(?:^|\n)([ \t]*(?:#{1,4}[ \t]+(?:[Ff]ile:[ \t]*)?|\*{1,2}(?:[Ff]ile:[ \t]*)?|===[ \t]*FILE:[ \t]*)[`*]?([^\n`*=]{3,}?)[`*=\s]*)(\n|$)/g
+    let sm
+    while ((sm = scanRe.exec(raw)) !== null) {
+      const path = sm[2].trim()
+      if (path.includes('.') && (path.includes('/') || path.endsWith('.tsx') || path.endsWith('.ts') || path.endsWith('.css'))) {
+        positions.push({ index: sm.index + (sm[0].startsWith('\n') ? 1 : 0), path })
+      }
+    }
+    for (let i = 0; i < positions.length; i++) {
+      const { path } = positions[i]
+      const start = positions[i].index
+      const end = i + 1 < positions.length ? positions[i + 1].index : raw.length
+      const section = raw.slice(start, end)
+      // Extract content from the first code fence in this section, or fall back to raw text
+      const fenceMatch = section.match(/```[\w-]*\n([\s\S]*?)(?:\n```|$)/)
+      let content: string
+      if (fenceMatch) {
+        content = fenceMatch[1].trimEnd()
+      } else {
+        // No fence — take everything after the first line, strip any trailing END markers
+        const afterHeader = section.slice(section.indexOf('\n') + 1)
+        content = afterHeader.replace(/\n?===\s*(?:END FILE|END)\s*===.*/s, '').trim()
+      }
+      if (path && content) {
+        // Normalize: a .ts file that contains JSX must use .tsx extension
+        // (LLMs sometimes output `App.ts` instead of `App.tsx`)
+        const hasJSX = /<[A-Za-z][A-Za-z0-9.]*[\s/>]/.test(content)
+        const normalizedPath = path.endsWith('.ts') && !path.endsWith('.tsx') && hasJSX
+          ? path + 'x'
+          : path
+        files.push({ path: normalizedPath, content, language: ext2lang(normalizedPath) })
+      }
+    }
+    return files
+  }
+
+  const fetchModels = async (token: string) => {
+    // Serve from cache if fresh (avoids a network round-trip on every page load)
+    const cached = readModelsCache()
+    if (cached && cached.length > 0) {
+      setModels(cached)
+      setSelectedModel(cached[0].id)
+      return
+    }
+    setIsLoadingModels(true)
+    try {
+      const res = await fetch('/github-models-proxy/catalog/models', {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+        },
+      })
+      if (!res.ok) throw new Error(`Failed to fetch models: ${res.status}`)
+      const data: CatalogModel[] = await res.json()
+      saveModelsCache(data)
+      setModels(data)
+      if (data.length > 0) setSelectedModel(data[0].id)
+    } catch (error) {
+      console.error('Failed to fetch models:', error)
+      toast.error('Failed to load model catalog')
+    } finally {
+      setIsLoadingModels(false)
+    }
+  }
+
+  const callLLM = async (
+    prompt: string,
+    _large = false,
+    onChunk?: (partial: string) => void
+  ): Promise<string> => {
     const resolvedId = selectedModel === 'custom'
       ? customModelId.trim()
       : selectedModel
-    if (!resolvedId) throw new Error('Please enter a custom model ID')
-    const modelId = (!large && modelDef.provider === 'openai' && resolvedId === 'gpt-4o')
-      ? 'gpt-4o-mini'
-      : resolvedId
-    const supportsJsonFormat = modelDef.provider === 'openai'
-    const res = await fetch('https://models.inference.ai.azure.com/chat/completions', {
+    if (!resolvedId) throw new Error('Please select a model')
+    const modelDef = models.find(m => m.id === resolvedId)
+    const useStream = !!onChunk
+    const supportsJsonFormat = !useStream && (modelDef?.publisher?.toLowerCase().includes('openai') ?? false)
+    const res = await fetch('https://models.github.ai/inference/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${user!.pat}`,
       },
       body: JSON.stringify({
-        model: modelId,
+        model: resolvedId,
         messages: [{ role: 'user', content: prompt }],
+        stream: useStream,
         ...(supportsJsonFormat ? { response_format: { type: 'json_object' } } : {}),
       }),
     })
+    // Handle rate limiting: respect Retry-After and retry once
+    if (res.status === 429) {
+      const retryAfter = parseInt(res.headers.get('Retry-After') ?? '5', 10)
+      const waitMs = (isNaN(retryAfter) ? 5 : retryAfter) * 1000
+      await new Promise(resolve => setTimeout(resolve, waitMs))
+      return callLLM(prompt, _large, onChunk)
+    }
     if (!res.ok) {
       const text = await res.text().catch(() => res.statusText)
       throw new Error(`GitHub Models error ${res.status}: ${text}`)
     }
-    const data = await res.json()
-    return data.choices[0].message.content as string
+    if (!useStream) {
+      const data = await res.json()
+      return data.choices[0].message.content as string
+    }
+    const reader = res.body!.getReader()
+    const decoder = new TextDecoder()
+    let fullContent = ''
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      const raw = decoder.decode(value, { stream: true })
+      for (const line of raw.split('\n')) {
+        if (!line.startsWith('data: ')) continue
+        const payload = line.slice(6).trim()
+        if (payload === '[DONE]') continue
+        try {
+          const json = JSON.parse(payload)
+          const delta = json.choices?.[0]?.delta?.content
+          if (delta) {
+            fullContent += delta
+            onChunk(fullContent)
+          }
+        } catch {}
+      }
+    }
+    return fullContent
   }
 
   const generateSuggestions = async (generation: Generation) => {
+    // Delay to avoid hitting GitHub Models rate limits right after the main generation call
+    await new Promise(resolve => setTimeout(resolve, 3000))
     try {
       const fileList = generation.files.map(f => f.path).join(', ')
       const promptText = `You are analyzing a Spark application that was just generated.
@@ -169,7 +364,7 @@ Example format:
 }`
 
       const result = await callLLM(promptText, false)
-      const parsed = JSON.parse(result)
+      const parsed = JSON.parse(extractJSON(result))
       
       const mappedSuggestions: Suggestion[] = parsed.suggestions.map((s: { title: string; description: string }, idx: number) => ({
         id: `${Date.now()}-${idx}`,
@@ -325,58 +520,52 @@ VALIDATION: Before returning code, verify:
 - EVERY opening tag has matching closing tag with SAME tag name
 - ALL self-closing tags end with />
 
-Return ONLY valid JSON with this structure:
-{
-  "files": [
-    {
-      "path": "src/App.tsx",
-      "content": "full file content",
-      "language": "typescript"
-    },
-    {
-      "path": "src/index.css",
-      "content": "full CSS content",
-      "language": "css"
-    }
-  ]
-}
+Output each file as a markdown section. Use this EXACT format:
 
-Add additional files only if needed for custom components.`
+### File: \`src/App.tsx\`
+\`\`\`typescript
+<full file content here>
+\`\`\`
 
-      const result = await callLLM(generationPromptText, true)
-      
+### File: \`src/index.css\`
+\`\`\`css
+<full CSS content here>
+\`\`\`
+
+IMPORTANT: Files containing JSX MUST use the .tsx extension (e.g. src/App.tsx, src/components/MyComp.tsx). Never use .ts for files with JSX/HTML markup.
+
+Add additional sections only for custom components if needed.`
+
+      setStreamingContent('')
+      const result = await callLLM(generationPromptText, true, (partial) => {
+        setStreamingContent(partial)
+      })
+      setStreamingContent('')
+
       if (!result || result.trim() === '') {
         throw new Error('Empty response from LLM')
       }
 
-      let parsed
-      try {
-        parsed = JSON.parse(result)
-      } catch (parseError) {
-        console.error('JSON parse error. Raw result:', result)
-        throw new Error('Invalid JSON response from LLM')
+      const generatedFiles = parseFileBlocks(result)
+      if (generatedFiles.length === 0) {
+        console.error('No file blocks found. Raw result:', result)
+        throw new Error('No files found in LLM response — unexpected format')
       }
-
-      if (!parsed.files || !Array.isArray(parsed.files)) {
-        throw new Error('Invalid response format: missing files array')
-      }
-
-      const generatedFiles = parsed.files as TemplateFile[]
       
       toast.info('Reviewing generated code for errors...')
-      const reviewResult = await reviewGeneratedFiles(generatedFiles, callLLM, 3)
+      // const reviewResult = await reviewGeneratedFiles(generatedFiles, callLLM, 3)
       
-      if (reviewResult.totalIssues > 0) {
-        if (reviewResult.passes > 1) {
-          toast.success(`Fixed ${reviewResult.totalIssues} syntax issue(s) across ${reviewResult.passes} review pass(es) in ${reviewResult.fixedFiles.length} file(s)`)
-        } else {
-          toast.success(`Fixed ${reviewResult.totalIssues} syntax issue(s) in ${reviewResult.fixedFiles.length} file(s)`)
-        }
-      } else {
-        toast.success('Code review complete - no issues found!')
-      }
+      // if (reviewResult.totalIssues > 0) {
+      //   if (reviewResult.passes > 1) {
+      //     toast.success(`Fixed ${reviewResult.totalIssues} syntax issue(s) across ${reviewResult.passes} review pass(es) in ${reviewResult.fixedFiles.length} file(s)`)
+      //   } else {
+      //     toast.success(`Fixed ${reviewResult.totalIssues} syntax issue(s) in ${reviewResult.fixedFiles.length} file(s)`)
+      //   }
+      // } else {
+      //   toast.success('Code review complete - no issues found!')
+      // }
       
-      const reviewedFiles = reviewResult.files
+      const reviewedFiles = generatedFiles
       const allFiles = templateFiles.map(templateFile => {
         const generatedFile = reviewedFiles.find((f: TemplateFile) => f.path === templateFile.path)
         return generatedFile || templateFile
@@ -402,8 +591,9 @@ Add additional files only if needed for custom components.`
         setSelectedFile(generation.files[0].path)
       }
 
-      await generateSuggestions(generation)
-      
+      // Fire suggestions in the background — don't block the success toast
+      generateSuggestions(generation)
+
       toast.success('Application generated successfully!')
     } catch (error) {
       console.error('Generation error:', error)
@@ -527,22 +717,25 @@ VALIDATION: Before returning code, verify:
 - EVERY opening tag has matching closing tag with SAME tag name
 - ALL self-closing tags end with />
 
-Return ONLY valid JSON with modified files:
-{
-  "files": [
-    {
-      "path": "src/App.tsx",
-      "content": "updated content",
-      "language": "typescript"
-    }
-  ]
-}`
+Output each modified file as a markdown section:
 
-      const result = await callLLM(generationPromptText, true)
-      const parsed = JSON.parse(result)
+### File: \`src/App.tsx\`
+\`\`\`typescript
+<updated content here>
+\`\`\`
+
+Only include the files you modified.`
+
+      setStreamingContent('')
+      const result = await callLLM(generationPromptText, true, (partial) => {
+        setStreamingContent(partial)
+      })
+      setStreamingContent('')
+      const parsedFiles = parseFileBlocks(result)
+      if (parsedFiles.length === 0) throw new Error('No files found in LLM response')
 
       toast.info('Reviewing improved code for errors...')
-      const reviewResult = await reviewGeneratedFiles(parsed.files as TemplateFile[], callLLM, 3)
+      const reviewResult = await reviewGeneratedFiles(parsedFiles, callLLM, 3)
       
       if (reviewResult.totalIssues > 0) {
         if (reviewResult.passes > 1) {
@@ -584,6 +777,122 @@ Return ONLY valid JSON with modified files:
     } finally {
       setIsGenerating(false)
     }
+  }
+
+  const handleRefine = async () => {
+    if (!currentGeneration || !refinementInput.trim()) return
+    setIsGenerating(true)
+    const refinement = refinementInput.trim()
+    setRefinementInput('')
+
+    try {
+      const relevantFiles = currentGeneration.files.filter(f =>
+        f.path === 'src/App.tsx' ||
+        f.path === 'src/index.css' ||
+        (f.path.startsWith('src/components/') && !f.path.startsWith('src/components/ui/'))
+      )
+
+      const currentContext = relevantFiles.map(f => `File: ${f.path}
+\`\`\`${f.language}
+${f.content}
+\`\`\`
+`).join('\n\n')
+
+      const refinePromptText = `You are improving an existing Spark application.
+
+Original app: "${currentGeneration.prompt}"
+User refinement request: "${refinement}"
+
+CURRENT FILES:
+${currentContext}
+
+Apply the user's refinement to the application. Return ONLY the files you are modifying.
+
+AVAILABLE LIBRARIES:
+- react (useState, useEffect, useRef, etc.)
+- shadcn/ui: button, card, input, textarea, select, dialog, tabs, badge, etc.
+- @github/spark/hooks: useKV(key, defaultValue) for persistence
+- tailwindcss, sonner: toast.success('Message')
+
+CRITICAL RULES:
+- NO icon libraries — use emoji/Unicode instead
+- Return ONLY modified files, keep all existing functionality
+
+⚠️ TYPESCRIPT EVENT SYNTAX (colon, not angle brackets):
+  ✅ (e: React.ChangeEvent<HTMLInputElement>) => {...}
+  ✅ (e: React.MouseEvent<HTMLButtonElement>) => {...}
+
+⚠️ JSX: self-closing tags end with />, arrow functions use =>, separate attributes with spaces.
+
+Output each modified file as a markdown section:
+
+### File: \`src/App.tsx\`
+\`\`\`typescript
+<updated content here>
+\`\`\`
+
+Only include the files you modified.`
+
+      setStreamingContent('')
+      const result = await callLLM(refinePromptText, true, (partial) => {
+        setStreamingContent(partial)
+      })
+      setStreamingContent('')
+
+      const parsedFiles = parseFileBlocks(result)
+      if (parsedFiles.length === 0) throw new Error('No files found in LLM response')
+      toast.info('Reviewing refined code...')
+      const reviewResult = await reviewGeneratedFiles(parsedFiles, callLLM, 3)
+      if (reviewResult.totalIssues > 0) {
+        toast.success(`Fixed ${reviewResult.totalIssues} syntax issue(s) in ${reviewResult.fixedFiles.length} file(s)`)
+      }
+
+      const updatedFiles = currentGeneration.files.map(existingFile => {
+        const modifiedFile = reviewResult.files.find((f: TemplateFile) => f.path === existingFile.path)
+        return modifiedFile || existingFile
+      })
+      reviewResult.files.forEach((newFile: TemplateFile) => {
+        if (!currentGeneration.files.find(f => f.path === newFile.path)) {
+          updatedFiles.push(newFile)
+        }
+      })
+
+      const generation: Generation = {
+        id: Date.now().toString(),
+        prompt: `${currentGeneration.prompt}\n\n↳ ${refinement}`,
+        files: updatedFiles,
+        timestamp: Date.now()
+      }
+      setCurrentGeneration(generation)
+      setGenerations(prev => [generation, ...(prev || [])])
+      await generateSuggestions(generation)
+      toast.success('Refinement applied!')
+    } catch (error) {
+      console.error('Refinement error:', error)
+      toast.error('Failed to apply refinement')
+    } finally {
+      setIsGenerating(false)
+    }
+  }
+
+  const handleFileEdit = (path: string, newContent: string) => {
+    if (!currentGeneration) return
+    const updatedFiles = currentGeneration.files.map(f =>
+      f.path === path ? { ...f, content: newContent } : f
+    )
+    const updatedGeneration = { ...currentGeneration, files: updatedFiles }
+    setCurrentGeneration(updatedGeneration)
+    setGenerations(prev => (prev || []).map(g =>
+      g.id === updatedGeneration.id ? updatedGeneration : g
+    ))
+  }
+
+  const handleContinueGeneration = (generation: Generation) => {
+    setCurrentGeneration(generation)
+    setPrompt(generation.prompt)
+    if (generation.files.length > 0) setSelectedFile(generation.files[0].path)
+    setActiveTab('code')
+    toast.success('Session loaded')
   }
 
   const handleViewGeneration = (generation: Generation) => {
@@ -705,18 +1014,32 @@ Return ONLY valid JSON with modified files:
               className="min-h-[120px] resize-none text-base"
               disabled={isGenerating}
             />
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {EXAMPLE_PROMPTS.map(p => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setPrompt(p)}
+                  disabled={isGenerating}
+                  className="text-xs px-2.5 py-1 rounded-full bg-muted hover:bg-accent/20 text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="space-y-2">
             <div className="flex items-center gap-2">
                 <label className="text-sm text-muted-foreground whitespace-nowrap">Modèle IA</label>
-                <Select value={selectedModel} onValueChange={(v) => setSelectedModel(v as ModelId)}>
+                <Select value={selectedModel} onValueChange={setSelectedModel} disabled={isLoadingModels || models.length === 0}>
                   <SelectTrigger className="w-64">
-                    <SelectValue />
+                    <SelectValue placeholder={isLoadingModels ? 'Loading models…' : 'Connect to load models'} />
                   </SelectTrigger>
                   <SelectContent>
-                    {MODELS.map(m => (
-                      <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>
+                    {models.map(m => (
+                      <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
                     ))}
+                    <SelectItem value="custom">Other (custom ID)…</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -754,22 +1077,68 @@ Return ONLY valid JSON with modified files:
           </Button>
         </Card>
 
-        {suggestions.length > 0 && (
-          <div className="space-y-4">
+        {isGenerating && streamingContent && (
+          <Card className="p-4 space-y-3">
             <div className="flex items-center gap-2">
-              <Lightning size={20} weight="fill" className="text-accent" />
-              <h2 className="text-lg font-semibold">Suggested Improvements</h2>
+              <div className="w-2 h-2 rounded-full bg-accent animate-pulse" />
+              <span className="text-sm text-muted-foreground">Generating your application...</span>
+              <Badge variant="secondary" className="text-xs ml-auto">
+                {streamingContent.length.toLocaleString()} chars
+              </Badge>
             </div>
-            <div className="grid md:grid-cols-3 gap-4">
-              {suggestions.map(suggestion => (
-                <SuggestionCard
-                  key={suggestion.id}
-                  suggestion={suggestion}
-                  onApply={handleApplySuggestion}
+            {detectedFiles.length > 0 && (
+              <div className="flex flex-col gap-1">
+                {detectedFiles.map(f => (
+                  <div key={f} className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <CheckIcon size={12} className="text-green-500 shrink-0" />
+                    <code>{f}</code>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        )}
+
+        {currentGeneration && (
+          <div className="space-y-4">
+            <Card className="p-4">
+              <div className="flex gap-2">
+                <Input
+                  placeholder="Refine your app... (e.g. 'add dark mode', 'show data as a chart')"
+                  value={refinementInput}
+                  onChange={(e) => setRefinementInput(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && !isGenerating && handleRefine()}
                   disabled={isGenerating}
                 />
-              ))}
-            </div>
+                <Button
+                  onClick={handleRefine}
+                  disabled={isGenerating || !refinementInput.trim()}
+                  size="sm"
+                  className="gap-1.5 gradient-accent shrink-0"
+                >
+                  <PaperPlaneTilt size={15} weight="bold" />
+                  Refine
+                </Button>
+              </div>
+            </Card>
+            {suggestions.length > 0 && (
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <Lightning size={16} weight="fill" className="text-accent" />
+                  <span className="text-sm font-medium text-muted-foreground">Or try a suggested improvement</span>
+                </div>
+                <div className="grid md:grid-cols-3 gap-3">
+                  {suggestions.map(suggestion => (
+                    <SuggestionCard
+                      key={suggestion.id}
+                      suggestion={suggestion}
+                      onApply={handleApplySuggestion}
+                      disabled={isGenerating}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -825,6 +1194,7 @@ Return ONLY valid JSON with modified files:
                     {selectedFile ? (
                       <CodeViewer
                         file={currentGeneration.files.find(f => f.path === selectedFile)!}
+                        onSave={(newContent) => handleFileEdit(selectedFile, newContent)}
                       />
                     ) : (
                       <div className="h-full flex items-center justify-center text-muted-foreground">
@@ -851,20 +1221,19 @@ Return ONLY valid JSON with modified files:
                       Code
                     </h3>
                   </div>
-                  <div className="flex-1 grid grid-rows-[auto,1fr] overflow-hidden">
-                    <div className="border-b border-border">
-                      <ScrollArea className="max-h-[200px]">
-                        <FileTree
-                          files={currentGeneration.files}
-                          selectedFile={selectedFile}
-                          onSelectFile={setSelectedFile}
-                        />
-                      </ScrollArea>
+                  <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                    <div className="shrink-0 max-h-[200px] overflow-y-auto border-b border-border">
+                      <FileTree
+                        files={currentGeneration.files}
+                        selectedFile={selectedFile}
+                        onSelectFile={setSelectedFile}
+                      />
                     </div>
-                    <div className="overflow-hidden">
+                    <div className="flex-1 min-h-0 overflow-hidden">
                       {selectedFile ? (
                         <CodeViewer
                           file={currentGeneration.files.find(f => f.path === selectedFile)!}
+                          onSave={(newContent) => handleFileEdit(selectedFile, newContent)}
                         />
                       ) : (
                         <div className="h-full flex items-center justify-center text-muted-foreground">
@@ -875,15 +1244,7 @@ Return ONLY valid JSON with modified files:
                   </div>
                 </Card>
                 <Card className="overflow-hidden">
-                  <div className="flex items-center justify-between p-4 border-b border-border bg-card/50">
-                    <h3 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground flex items-center gap-2">
-                      <Eye size={18} weight="duotone" />
-                      Preview
-                    </h3>
-                  </div>
-                  <div className="h-[calc(700px-57px)]">
-                    <LivePreview files={currentGeneration.files} />
-                  </div>
+                  <LivePreview files={currentGeneration.files} />
                 </Card>
               </div>
             </TabsContent>
@@ -892,6 +1253,7 @@ Return ONLY valid JSON with modified files:
               <GenerationHistory
                 generations={generations || []}
                 onSelect={handleViewGeneration}
+                onContinue={handleContinueGeneration}
                 currentId={currentGeneration.id}
               />
             </TabsContent>

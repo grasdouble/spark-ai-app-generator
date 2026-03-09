@@ -2,7 +2,7 @@ import { Card } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { ClockCounterClockwise, File, DownloadSimple } from '@phosphor-icons/react'
+import { ClockCounterClockwise, File, DownloadSimple, ArrowBendUpLeft } from '@phosphor-icons/react'
 import type { Generation } from '@/types'
 import { format } from 'date-fns'
 import { exportAsZip } from '@/lib/export'
@@ -11,10 +11,11 @@ import { toast } from 'sonner'
 interface GenerationHistoryProps {
   generations: Generation[]
   onSelect: (generation: Generation) => void
+  onContinue: (generation: Generation) => void
   currentId: string
 }
 
-export function GenerationHistory({ generations, onSelect, currentId }: GenerationHistoryProps) {
+export function GenerationHistory({ generations, onSelect, onContinue, currentId }: GenerationHistoryProps) {
   const handleExport = async (e: React.MouseEvent, generation: Generation) => {
     e.stopPropagation()
     try {
@@ -72,6 +73,18 @@ export function GenerationHistory({ generations, onSelect, currentId }: Generati
                   <Badge variant="default" className="bg-accent text-accent-foreground">
                     Current
                   </Badge>
+                )}
+                {currentId !== generation.id && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={(e) => { e.stopPropagation(); onContinue(generation) }}
+                    className="shrink-0 gap-1.5"
+                    title="Continue this session"
+                  >
+                    <ArrowBendUpLeft size={14} weight="bold" />
+                    Continue
+                  </Button>
                 )}
                 <Button
                   variant="outline"
