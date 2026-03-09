@@ -1,6 +1,6 @@
 # Story 1.4: Refactor callLLM() to support explicit modes
 
-Status: review
+Status: done
 
 ## Story
 
@@ -137,3 +137,27 @@ github-copilot/claude-sonnet-4.6
 - Added `callLLMForReview` wrapper before `generateSuggestions` in App.tsx
 - Replaced both `reviewGeneratedFiles(parsedFiles, callLLM, 3)` calls with `reviewGeneratedFiles(parsedFiles, callLLMForReview, 3)`
 - All 32 tests pass
+
+## Senior Developer Review (AI)
+
+**Reviewer:** claude-sonnet-4.6 (adversarial code review pass)
+**Date:** 2026-03-09
+**Verdict:** APPROVED WITH FIXES
+
+### Issues Found
+
+- **[H2 — HIGH]** `callLLMForReview` silently discarded the `_large` parameter with no documentation. Any future developer would assume the parameter had effect and would waste time debugging why large-model routing wasn't working.
+- **[M2 — MEDIUM]** `MAX_RETRIES` and `BASE_DELAY_MS` were local constants defined inside the `App()` component closure (or inside `callLLM`), making them invisible to tests and inaccessible as tuning knobs from the module boundary.
+- **[M3 — MEDIUM]** Magic `3000` hardcoded in `generateSuggestions` delay with no explanation of why that number (not 1000 or 5000), making it appear to be a random timeout.
+- **[M5 — MEDIUM]** `handleApplySuggestion` and `handleRefine` would silently create a new `Generation` with the same files if the LLM returned 0 file changes — showing only a generic "Failed to apply improvement" toast on thrown exceptions, with no guard for the empty-changes success path.
+
+### Issues Fixed
+
+- **H2** — Added full JSDoc on `callLLMForReview` documenting the `_large` flag deferral and pointing to Epic 6 as the resolution. Renamed `prompt` param to `_prompt` for explicitness.
+- **M2** — Promoted `MAX_RETRIES`/`BASE_DELAY_MS` to module-level named exports (`CALL_LLM_MAX_RETRIES`, `CALL_LLM_BASE_DELAY_MS`) outside the `App()` component.
+- **M3** — Replaced `3000` magic number with `SUGGESTION_COOLDOWN_MS = 3000` constant with an explanatory comment.
+- **M5** — Added early-return guard in both `handleApplySuggestion` and `handleRefine`: if `parsedFiles.length === 0`, a `toast.warning(...)` with an actionable message is shown and the function returns before creating a phantom generation.
+
+### Post-Review Test Count
+
+40/40 passing (suite-wide)

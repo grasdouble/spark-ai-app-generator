@@ -1,6 +1,6 @@
 # Story 1.3: Replace parseFileBlocks() with a JSON response parser
 
-Status: review
+Status: done
 
 ## Story
 
@@ -163,3 +163,24 @@ None.
 ### Change Log
 
 - 2026-03-09: Created response-parser.ts; deleted parseFileBlocks from App.tsx; replaced all 3 call sites with JSON parsers
+
+## Senior Developer Review (AI)
+
+**Reviewer:** claude-sonnet-4.6 (adversarial code review pass)
+**Date:** 2026-03-09
+**Verdict:** APPROVED WITH FIXES
+
+### Issues Found
+
+- **[C2 — CRITICAL]** `extractJSON` used a non-greedy regex `[\s\S]*?` that would truncate JSON whenever the LLM wrapped its output in markdown fences containing nested triple-backtick strings (e.g. file content with code examples). The last ` ``` ` in the document would be matched instead of the outer closing fence.
+- **[H3 — HIGH]** `JSON.parse(...) as GenerationOutput` was an unsafe type cast. Individual file items with wrong runtime types (e.g. `path: 123`, `content: null`) would pass the array-level check (`Array.isArray`) and cause confusing `TypeError`s downstream when the code tried to use `.language`, `.content`, etc.
+- **[M4 — MEDIUM — deferred]** `callllm-options.test.ts` only tests TypeScript type contracts, not actual `callLLM` behavioral branching. Deferred — extracting `callLLM` from the React closure is outside this story's scope.
+
+### Issues Fixed
+
+- **C2** — Rewrote `extractJSON` regex from non-greedy `/```(?:json)?\s*([\s\S]*?)```/` to greedy anchor-based `/^```(?:json)?\s*([\s\S]*)```\s*$/m`; added 1 regression test for nested-backtick input → 16 passing in suite.
+- **H3** — Added `assertFileItemShape()` helper in `response-parser.ts`; called it after the array-level check in both `parseGenerationOutput` and `parseRefinementOutput`; added 2 new tests (`path: 123`, `content: null`) → 18 passing in suite.
+
+### Post-Review Test Count
+
+40/40 passing (suite-wide)

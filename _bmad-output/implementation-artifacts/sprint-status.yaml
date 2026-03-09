@@ -1,4 +1,4 @@
-# generated: 2026-03-09 (updated: 2026-03-09 — stories 3.1 and 5.3 renamed to match epics.md)
+# generated: 2026-03-09 (updated: 2026-03-09 — epic-1 code review completed, all stories done)
 # project: github-spark-clone
 # project_key: NOKEY
 # tracking_system: file-system
@@ -42,12 +42,12 @@ development_status:
   # EPIC 1 — Structured JSON Output & Robust callLLM
   # Priority: 1 (Critical) | FRs: FR1, FR8, FR19 | NFRs: NFR2, NFR3
   # ─────────────────────────────────────────────────────────────────────────────
-  epic-1: in-progress
-  1-1-define-json-output-schema: review
-  1-2-update-generation-prompts-to-request-json: review
-  1-3-replace-parsefileblocks-with-json-parser: review
-  1-4-refactor-callllm-to-support-explicit-modes: review
-  1-5-replace-recursive-retry-with-exponential-backoff: review
+  epic-1: done
+  1-1-define-json-output-schema: done
+  1-2-update-generation-prompts-to-request-json: done
+  1-3-replace-parsefileblocks-with-json-parser: done
+  1-4-refactor-callllm-to-support-explicit-modes: done
+  1-5-replace-recursive-retry-with-exponential-backoff: done
   epic-1-retrospective: optional
 
   # ─────────────────────────────────────────────────────────────────────────────

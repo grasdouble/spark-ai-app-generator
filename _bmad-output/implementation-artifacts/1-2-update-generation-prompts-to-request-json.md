@@ -1,6 +1,6 @@
 # Story 1.2: Update all generation prompts to request JSON output
 
-Status: review
+Status: done
 
 ## Story
 
@@ -148,3 +148,23 @@ None.
 ### Change Log
 
 - 2026-03-09: Replaced all markdown file-block prompt instructions with JSON format in App.tsx; created integration tests
+
+## Senior Developer Review (AI)
+
+**Reviewer:** claude-sonnet-4.6 (adversarial code review pass)
+**Date:** 2026-03-09
+**Verdict:** APPROVED WITH FIXES
+
+### Issues Found
+
+- **[C1 — CRITICAL]** Misleading `toast.info('Reviewing generated code for errors...')` fired in `handleGenerate` even though the code reviewer call was entirely commented out. The UI was lying to the user.
+- **[M1 — MEDIUM]** Dead `detectedFiles` UI branch in the streaming card: `detectedFiles` used a `useMemo` that scanned for markdown headings (`### File: \`path\``), but prompts now return JSON — so the array would always be empty. The branch, the `useMemo`, and the `useMemo`/`CheckIcon` imports all constituted dead code.
+
+### Issues Fixed
+
+- **C1** — Removed the misleading toast; replaced the commented-out reviewer block with an explanatory comment pointing to Story 4.4.
+- **M1** — Deleted the `detectedFiles` `useMemo` (lines 111–119), the JSX branch (lines 1115–1123), and removed the now-unused `useMemo` and `CheckIcon` imports.
+
+### Post-Review Test Count
+
+40/40 passing (suite-wide)

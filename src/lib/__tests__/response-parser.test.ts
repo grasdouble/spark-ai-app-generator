@@ -20,6 +20,17 @@ describe('extractJSON', () => {
     const input = '```\n{"files": []}\n```'
     expect(extractJSON(input)).toBe('{"files": []}')
   })
+
+  it('should preserve inner fences inside JSON string values (nested backtick bug)', () => {
+    // Regression: non-greedy regex would stop at the first inner ``` and truncate the JSON
+    const inner = '```bash\nnpm install\n```'
+    const payload = JSON.stringify({ files: [{ path: 'README.md', content: inner }] })
+    const input = '```json\n' + payload + '\n```'
+    const result = extractJSON(input)
+    // Must be parseable and preserve the inner backticks
+    const parsed = JSON.parse(result)
+    expect(parsed.files[0].content).toBe(inner)
+  })
 })
 
 describe('parseGenerationOutput', () => {
@@ -90,6 +101,17 @@ describe('parseGenerationOutput', () => {
     })
     const result = parseGenerationOutput(raw)
     expect(result[0].language).toBe('html')
+  })
+
+  it('should throw if a file item has a non-string path (runtime type guard)', () => {
+    // H3: JSON.parse returns any — assertFileItemShape must catch malformed items
+    const raw = JSON.stringify({ files: [{ path: 123, content: 'ok' }] })
+    expect(() => parseGenerationOutput(raw)).toThrow(/malformed/)
+  })
+
+  it('should throw if a file item has a null content (runtime type guard)', () => {
+    const raw = JSON.stringify({ files: [{ path: 'src/App.tsx', content: null }] })
+    expect(() => parseGenerationOutput(raw)).toThrow(/malformed/)
   })
 })
 

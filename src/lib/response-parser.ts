@@ -10,9 +10,18 @@ import type { GenerationOutput, RefinementOutput } from '@/types'
 /**
  * Strip optional markdown code fences that LLMs sometimes wrap JSON in.
  * Handles both ```json ... ``` and ``` ... ``` forms.
+ *
+ * Uses a greedy outer match anchored to the FIRST opening fence and the LAST
+ * closing fence, so that JSON strings containing triple-backtick content (e.g.
+ * a README with bash code blocks) are preserved intact.
+ *
+ * Example:
+ *   Input:  ```json\n{ "files": [{"content": "```bash\nnpm i\n```"}] }\n```
+ *   Output: { "files": [{"content": "```bash\nnpm i\n```"}] }
  */
 export function extractJSON(raw: string): string {
-  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/)
+  // Match from first opening fence to the LAST closing fence (greedy body).
+  const fenced = raw.match(/^```(?:json)?\s*([\s\S]*)```\s*$/m)
   return fenced ? fenced[1].trim() : raw.trim()
 }
 
@@ -29,10 +38,32 @@ function ext2lang(p: string): string {
 }
 
 /**
+ * Validate that each item in a files/changes array has the expected shape.
+ * JSON.parse returns `any` — the `as GenerationOutput` cast is a compile-time
+ * convenience only.  This guard catches LLM responses where the model returns
+ * numbers, nulls, or missing keys in individual file items (H3 fix).
+ */
+function assertFileItemShape(items: unknown[], arrayName: string): void {
+  items.forEach((item, idx) => {
+    if (
+      typeof item !== 'object' ||
+      item === null ||
+      typeof (item as Record<string, unknown>).path !== 'string' ||
+      typeof (item as Record<string, unknown>).content !== 'string'
+    ) {
+      throw new Error(
+        `LLM response ${arrayName}[${idx}] is malformed — expected { path: string, content: string }, got: ${JSON.stringify(item)}`,
+      )
+    }
+  })
+}
+
+/**
  * Parse a full-generation LLM response (`{ "files": [...] }`) into TemplateFile[].
  *
  * - Strips optional markdown fences via extractJSON()
  * - Validates that data.files is a non-empty array
+ * - Validates each file item has string path and content (runtime type guard)
  * - Normalizes .ts files that contain JSX to .tsx (preserving existing App.tsx logic)
  * - Derives language from file extension
  *
@@ -49,6 +80,7 @@ export function parseGenerationOutput(raw: string): TemplateFile[] {
   if (!data.files || !Array.isArray(data.files) || data.files.length === 0) {
     throw new Error(`LLM returned no files. Response preview: ${cleaned.slice(0, 200)}`)
   }
+  assertFileItemShape(data.files as unknown[], 'files')
   return data.files.map(({ path, content }) => {
     // Normalize: a .ts file that contains JSX must use .tsx extension
     const hasJSX = /<[A-Za-z][A-Za-z0-9.]*[\s/>]/.test(content)
@@ -62,7 +94,8 @@ export function parseGenerationOutput(raw: string): TemplateFile[] {
  * Parse a refinement LLM response (`{ "changes": [...] }`) into TemplateFile[].
  *
  * Used by handleApplySuggestion and handleRefine in App.tsx.
- * Throws a descriptive Error if changes is missing or empty.
+ * - Validates each change item has string path and content (runtime type guard)
+ * - Throws a descriptive Error if changes is missing or empty.
  */
 export function parseRefinementOutput(raw: string): TemplateFile[] {
   const cleaned = extractJSON(raw)
@@ -75,6 +108,7 @@ export function parseRefinementOutput(raw: string): TemplateFile[] {
   if (!data.changes || !Array.isArray(data.changes) || data.changes.length === 0) {
     throw new Error(`LLM returned no changes. Response preview: ${cleaned.slice(0, 200)}`)
   }
+  assertFileItemShape(data.changes as unknown[], 'changes')
   return data.changes.map(({ path, content }) => {
     const hasJSX = /<[A-Za-z][A-Za-z0-9.]*[\s/>]/.test(content)
     const normalizedPath =

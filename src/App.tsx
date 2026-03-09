@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -8,7 +8,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal, DownloadSimple, Key, PaperPlaneTilt, Check as CheckIcon, Plus } from '@phosphor-icons/react'
+import { Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal, DownloadSimple, Key, PaperPlaneTilt, Plus } from '@phosphor-icons/react'
 import { useLocalStorage } from '@/hooks/use-local-storage'
 import { toast } from 'sonner'
 import type { Generation, Suggestion, GitHubUser, CallLLMOptions } from '@/types'
@@ -75,6 +75,19 @@ const EXAMPLE_PROMPTS = [
   'Expense split calculator for groups',
 ]
 
+// ── callLLM retry policy ─────────────────────────────────────────────────────
+// Centralised here so tests and Story 4.4 / Epic 6 can reference them.
+const CALL_LLM_MAX_RETRIES = 3
+const CALL_LLM_BASE_DELAY_MS = 1000
+// 5xx status codes that are transient and safe to retry (excludes 4xx client errors)
+const RETRYABLE_STATUS_CODES = new Set([429, 500, 502, 503, 504])
+
+// Delay before firing generateSuggestions after a main generation call.
+// Provides a cooldown so the back-to-back LLM calls don't immediately hit the
+// same rate-limit window.  Not the same as the exponential backoff in callLLM —
+// this is a fixed pre-emptive pause, not a reactive retry delay.
+const SUGGESTION_COOLDOWN_MS = 3000
+
 export default function App() {
   const [user, setUser] = useState<GitHubUser | null>(null)
   const [pat, setPat] = useState('')
@@ -94,16 +107,6 @@ export default function App() {
   const [isLoadingTemplate, setIsLoadingTemplate] = useState(true)
   const [streamingContent, setStreamingContent] = useState('')
   const [refinementInput, setRefinementInput] = useState('')
-
-  const detectedFiles = useMemo(() => {
-    // Detect file paths from markdown headings: "### File: `src/App.tsx`" or "### `src/App.tsx`"
-    const matches = [
-      ...streamingContent.matchAll(/^[ \t]*#{1,4}[ \t]+(?:[Ff]ile:[ \t]*)?[`*]?([^`*\n]{3,}?)[`*\s]*$/mg)
-    ]
-    return [...new Set(
-      matches.map(m => m[1].trim()).filter(p => p.includes('.') && (p.includes('/') || p.endsWith('.tsx') || p.endsWith('.css')))
-    )]
-  }, [streamingContent])
 
   useEffect(() => {
     loadTemplateFiles()
@@ -220,9 +223,6 @@ export default function App() {
     messages,
     onChunk,
   }: CallLLMOptions): Promise<string> => {
-    const MAX_RETRIES = 3
-    const BASE_DELAY_MS = 1000
-
     const resolvedId = selectedModel === 'custom'
       ? customModelId.trim()
       : selectedModel
@@ -233,7 +233,7 @@ export default function App() {
 
     const startMs = performance.now()
 
-    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    for (let attempt = 0; attempt <= CALL_LLM_MAX_RETRIES; attempt++) {
       const res = await fetch('https://models.github.ai/inference/chat/completions', {
         method: 'POST',
         headers: {
@@ -248,14 +248,18 @@ export default function App() {
         }),
       })
 
-      if (res.status === 429) {
-        if (attempt === MAX_RETRIES) {
+      if (RETRYABLE_STATUS_CODES.has(res.status)) {
+        if (attempt === CALL_LLM_MAX_RETRIES) {
           const durationMs = Math.round(performance.now() - startMs)
-          console.error('callLLM failed', { model: resolvedId, status: 429, durationMs })
-          throw new Error('Rate limited: max retries exceeded after 3 attempts')
+          console.error('callLLM failed', { model: resolvedId, status: res.status, durationMs })
+          throw new Error(
+            res.status === 429
+              ? 'Rate limited: max retries exceeded after 3 attempts'
+              : `Server error ${res.status}: max retries exceeded after 3 attempts`,
+          )
         }
         const retryAfterHeader = res.headers.get('Retry-After')
-        const waitMs = computeBackoffMs(attempt, retryAfterHeader, BASE_DELAY_MS)
+        const waitMs = computeBackoffMs(attempt, retryAfterHeader, CALL_LLM_BASE_DELAY_MS)
         await new Promise(resolve => setTimeout(resolve, waitMs))
         continue
       }
@@ -299,12 +303,22 @@ export default function App() {
     throw new Error('callLLM: unreachable')
   }
 
-  const callLLMForReview = (prompt: string, _large: boolean): Promise<string> =>
-    callLLM({ mode: 'json', messages: [{ role: 'user', content: prompt }] })
+  /**
+   * Compatibility shim bridging the old `(prompt, large) => Promise<string>` signature
+   * expected by code-reviewer.ts to the new CallLLMOptions interface (Story 1.4).
+   *
+   * The `_large` flag was used in the pre-1.4 callLLM to hint at using a larger context
+   * window. With the new explicit-modes interface the model selection is handled upstream
+   * (via `selectedModel` / model routing in Epic 6), so the flag is intentionally ignored
+   * here. If a larger model is ever needed for reviews, wire it through CallLLMOptions or
+   * the model-router in Story 6.3 instead.
+   */
+  const callLLMForReview = (_prompt: string, _large: boolean): Promise<string> =>
+    callLLM({ mode: 'json', messages: [{ role: 'user', content: _prompt }] })
 
   const generateSuggestions = async (generation: Generation) => {
     // Delay to avoid hitting GitHub Models rate limits right after the main generation call
-    await new Promise(resolve => setTimeout(resolve, 3000))
+    await new Promise(resolve => setTimeout(resolve, SUGGESTION_COOLDOWN_MS))
     try {
       const fileList = generation.files.map(f => f.path).join(', ')
       const promptText = `You are analyzing a Spark application that was just generated.
@@ -527,20 +541,9 @@ Do NOT wrap in markdown code fences. Return raw JSON only. Add additional file e
       }
 
       const generatedFiles = parseGenerationOutput(result)
-      
-      toast.info('Reviewing generated code for errors...')
-      // const reviewResult = await reviewGeneratedFiles(generatedFiles, callLLM, 3)
-      
-      // if (reviewResult.totalIssues > 0) {
-      //   if (reviewResult.passes > 1) {
-      //     toast.success(`Fixed ${reviewResult.totalIssues} syntax issue(s) across ${reviewResult.passes} review pass(es) in ${reviewResult.fixedFiles.length} file(s)`)
-      //   } else {
-      //     toast.success(`Fixed ${reviewResult.totalIssues} syntax issue(s) in ${reviewResult.fixedFiles.length} file(s)`)
-      //   }
-      // } else {
-      //   toast.success('Code review complete - no issues found!')
-      // }
-      
+
+      // Code reviewer is disabled for initial generation — will be re-enabled in Story 4.4
+      // (reviewGeneratedFiles requires callLLMForReview which is only wired for refinements)
       const reviewedFiles = generatedFiles
       const allFiles = templateFiles.map(templateFile => {
         const generatedFile = reviewedFiles.find((f: TemplateFile) => f.path === templateFile.path)
@@ -727,6 +730,11 @@ Return ONLY the files you are modifying. Do NOT wrap in markdown code fences. Re
       setStreamingContent('')
       const parsedFiles = parseRefinementOutput(result)
 
+      if (parsedFiles.length === 0) {
+        toast.warning('The AI returned no file changes. Try rephrasing the improvement or be more specific.')
+        return
+      }
+
       toast.info('Reviewing improved code for errors...')
       const reviewResult = await reviewGeneratedFiles(parsedFiles, callLLMForReview, 3)
       
@@ -834,6 +842,12 @@ Return ONLY the files you are modifying. Do NOT wrap in markdown code fences. Re
       setStreamingContent('')
 
       const parsedFiles = parseRefinementOutput(result)
+
+      if (parsedFiles.length === 0) {
+        toast.warning('The AI returned no file changes. Try rephrasing your refinement or be more specific.')
+        return
+      }
+
       toast.info('Reviewing refined code...')
       const reviewResult = await reviewGeneratedFiles(parsedFiles, callLLMForReview, 3)
       if (reviewResult.totalIssues > 0) {
@@ -1099,16 +1113,8 @@ Return ONLY the files you are modifying. Do NOT wrap in markdown code fences. Re
                 {streamingContent.length.toLocaleString()} chars
               </Badge>
             </div>
-            {detectedFiles.length > 0 && (
-              <div className="flex flex-col gap-1">
-                {detectedFiles.map(f => (
-                  <div key={f} className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <CheckIcon size={12} className="text-green-500 shrink-0" />
-                    <code>{f}</code>
-                  </div>
-                ))}
-              </div>
-            )}
+            {/* File detection from streaming content removed: LLM now returns JSON,
+                not markdown headings, so this branch would never match (Story 1.2). */}
           </Card>
         )}
 

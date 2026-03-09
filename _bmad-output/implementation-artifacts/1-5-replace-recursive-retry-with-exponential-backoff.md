@@ -1,6 +1,6 @@
 # Story 1.5: Replace recursive 429 retry with iterative exponential backoff
 
-Status: review
+Status: done
 
 ## Story
 
@@ -168,3 +168,23 @@ github-copilot/claude-sonnet-4.6
 - `performance.now()` used to measure duration
 - Created `src/lib/retry.ts` with `computeBackoffMs` pure function
 - Created `src/lib/__tests__/retry.test.ts` (5 tests)
+
+## Senior Developer Review (AI)
+
+**Reviewer:** claude-sonnet-4.6 (adversarial code review pass)
+**Date:** 2026-03-09
+**Verdict:** APPROVED WITH FIXES
+
+### Issues Found
+
+- **[H1 — HIGH]** Only HTTP 429 triggered the retry loop; all 5xx errors (502 Bad Gateway, 503 Service Unavailable, 504 Gateway Timeout, 500 Internal Server Error) caused immediate failures despite being transient infrastructure errors that are safe and appropriate to retry.
+- **[L3 — LOW]** The retry `for` loop was not covered by tests — `retry.test.ts` only tested `computeBackoffMs` math, not the actual retry branching logic in `callLLM`.
+
+### Issues Fixed
+
+- **H1** — Added `RETRYABLE_STATUS_CODES = new Set([429, 500, 502, 503, 504])` module-level constant; updated the retry branch to use `RETRYABLE_STATUS_CODES.has(response.status)` with distinct log messages differentiating 429 (rate limit) from 5xx (server error).
+- **L3** — Deferred (extracting `callLLM` from the React closure for integration testing is out of scope for this story; tracked as known gap).
+
+### Post-Review Test Count
+
+40/40 passing (suite-wide)
