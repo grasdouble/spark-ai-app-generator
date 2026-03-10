@@ -23,6 +23,7 @@ function autoFixCommonSyntaxErrors(code: string, filePath: string): {
   const issues: CodeReviewIssue[] = []
   let fixed = code
 
+  // Fix: (e<HTMLInputElement>) => becomes (e: React.ChangeEvent<HTMLInputElement>) =>
   fixed = fixed.replace(/\(\s*e\s*<\s*(HTML\w+)\s*>\s*\)/g, (match, elementType) => {
     issues.push({
       file: filePath,
@@ -33,6 +34,7 @@ function autoFixCommonSyntaxErrors(code: string, filePath: string): {
     return `(e: React.ChangeEvent<${elementType}>)`
   })
 
+  // Fix: (e<HTMLInputElement | HTMLTextAreaElement>) => becomes (e: React.ChangeEvent<...>) =>
   fixed = fixed.replace(/\(\s*e\s*<\s*(HTML\w+)\s*\|\s*(HTML\w+)\s*>\s*\)/g, (match, type1, type2) => {
     issues.push({
       file: filePath,
@@ -43,36 +45,50 @@ function autoFixCommonSyntaxErrors(code: string, filePath: string): {
     return `(e: React.ChangeEvent<${type1} | ${type2}>)`
   })
 
-  fixed = fixed.replace(/onClick=\{\(\)\s*=\s+/g, (match) => {
+  // Fix: Arrow function with = instead of =>
+  // Pattern: onClick={() = instead of onClick={() =>
+  fixed = fixed.replace(/onClick=\{([^}]*)\(\s*\)\s*=\s+/g, (match, prefix) => {
     issues.push({
       file: filePath,
       severity: 'error',
       message: `Invalid arrow function in onClick: ${match}`,
       suggestion: 'Use onClick={() => instead of onClick={() ='
     })
-    return 'onClick={() => '
+    return `onClick={${prefix}() => `
   })
 
-  fixed = fixed.replace(/onChange=\{\(\)\s*=\s+/g, (match) => {
+  fixed = fixed.replace(/onChange=\{([^}]*)\(\s*\)\s*=\s+/g, (match, prefix) => {
     issues.push({
       file: filePath,
       severity: 'error',
       message: `Invalid arrow function in onChange: ${match}`,
       suggestion: 'Use onChange={() => instead of onChange={() ='
     })
-    return 'onChange={() => '
+    return `onChange={${prefix}() => `
   })
 
-  fixed = fixed.replace(/onSubmit=\{\(\)\s*=\s+/g, (match) => {
+  fixed = fixed.replace(/onSubmit=\{([^}]*)\(\s*\)\s*=\s+/g, (match, prefix) => {
     issues.push({
       file: filePath,
       severity: 'error',
       message: `Invalid arrow function in onSubmit: ${match}`,
       suggestion: 'Use onSubmit={() => instead of onSubmit={() ='
     })
-    return 'onSubmit={() => '
+    return `onSubmit={${prefix}() => `
   })
 
+  // Additional fix for inline arrow functions with = instead of =>
+  fixed = fixed.replace(/\{([^}]*)\(\s*\)\s*=\s+className=/g, (match, prefix) => {
+    issues.push({
+      file: filePath,
+      severity: 'error',
+      message: `Invalid arrow function syntax: ${match}`,
+      suggestion: 'Use () => not () = followed by className'
+    })
+    return `{${prefix}() => `
+  })
+
+  // Fix: Missing space between JSX attributes with {}
   fixed = fixed.replace(/(\w+)=\{([^}]+)\}(\w+)=/g, (match, attr1, value, attr2) => {
     issues.push({
       file: filePath,
@@ -83,6 +99,7 @@ function autoFixCommonSyntaxErrors(code: string, filePath: string): {
     return `${attr1}={${value}} ${attr2}=`
   })
 
+  // Fix: Missing space between JSX attributes with ""
   fixed = fixed.replace(/(\w+)="([^"]+)"(\w+)=/g, (match, attr1, value, attr2) => {
     issues.push({
       file: filePath,
@@ -93,7 +110,8 @@ function autoFixCommonSyntaxErrors(code: string, filePath: string): {
     return `${attr1}="${value}" ${attr2}=`
   })
 
-  const selfClosingPattern = /<(input|br|hr|img|meta|link)\s+([^>]*[^/])>/gi
+  // Fix: Self-closing tags missing />
+  const selfClosingPattern = /<(input|br|hr|img|meta|link|Input|Separator)\s+([^>]*[^/])>/gi
   fixed = fixed.replace(selfClosingPattern, (match, tag, attrs) => {
     if (!match.endsWith('/>')) {
       issues.push({

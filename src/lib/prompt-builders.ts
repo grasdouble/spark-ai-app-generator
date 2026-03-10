@@ -142,14 +142,19 @@ export const CODEGEN_RULES = [
   `  ❌ WRONG: const handleChange = (e<HTMLInputElement>) => {...}`,
   `  ❌ WRONG: const handleSubmit = (e<HTMLFormElement>) => {...}`,
   `  ❌ WRONG: (e<HTMLInputElement | HTMLTextAreaElement>) => {...}`,
+  `  ❌ WRONG: onChange={(e<HTMLInputElement>) => {}}`,
+  `  ❌ WRONG: onClick={(e<HTMLButtonElement>) => {}}`,
   ``,
   `  ✅ CORRECT: const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {...}`,
   `  ✅ CORRECT: const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {...}`,
   `  ✅ CORRECT: const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {...}`,
   `  ✅ CORRECT: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {...}`,
+  `  ✅ CORRECT: onChange={(e: React.ChangeEvent<HTMLInputElement>) => {}}`,
+  `  ✅ CORRECT: onClick={(e: React.MouseEvent<HTMLButtonElement>) => {}}`,
   ``,
   `THE PATTERN (e<Type>) IS INVALID AND CAUSES SYNTAX ERRORS!`,
   `ALWAYS USE (e: React.EventType<HTMLElement>) WITH A COLON!`,
+  `ANGLE BRACKETS IN PARAMETERS ARE ONLY FOR GENERICS, USE COLON FOR TYPE ANNOTATIONS!`,
   ``,
   `⚠️ CRITICAL: TYPESCRIPT TYPE CAST SYNTAX ⚠️`,
   ``,
@@ -208,27 +213,37 @@ export const JSX_RULES = `
 RULE #1: Arrow functions in event handlers MUST use => not =
   ❌ WRONG: <button onClick={() = doSomething()}>
   ❌ WRONG: <button onClick={() = className="..."> doSomething()}>
+  ❌ WRONG: onClick={() = setDialogOpen(false)}
+  ❌ WRONG: onChange={() = setFormData({...})}
   ✅ CORRECT: <button onClick={() => doSomething()}>
   ✅ CORRECT: <button onClick={() => doSomething()} className="...">
+  ✅ CORRECT: onClick={() => setDialogOpen(false)}
+  ✅ CORRECT: onChange={() => setFormData({...})}
 
 RULE #2: Each attribute must be separate, with proper spacing
   ❌ WRONG: <button onClick={handleClick}className="btn">
   ❌ WRONG: <div className="container"style={{color: 'red'}}>
+  ❌ WRONG: <input type="text"value={value}onChange={handler} />
   ✅ CORRECT: <button onClick={handleClick} className="btn">
   ✅ CORRECT: <div className="container" style={{color: 'red'}}>
+  ✅ CORRECT: <input type="text" value={value} onChange={handler} />
 
 RULE #3: Self-closing tags must end with />
   ❌ WRONG: <input type="text">
   ❌ WRONG: <br>
+  ❌ WRONG: <Input name="email">
   ✅ CORRECT: <input type="text" />
   ✅ CORRECT: <br />
+  ✅ CORRECT: <Input name="email" />
 
 ⚠️ JSX NESTING RULES - BREAKING THESE CAUSES SYNTAX ERRORS! ⚠️
 
 RULE #1: Heading tags (h1-h6) can ONLY contain text and inline elements (span, strong, em)
   ❌ WRONG: <h1>Title<p>Text</p></h1>
   ❌ WRONG: <h1>Title<div>Text</div></h1>
+  ❌ WRONG: <h1 className="text-4xl font-bold">🍋 Vente de Citrons Frais<p>Description</p></h1>
   ✅ CORRECT: <h1>Title</h1>\\n<p>Text</p>
+  ✅ CORRECT: <h1 className="text-4xl font-bold">🍋 Vente de Citrons Frais</h1>\\n<p>Description</p>
 
 RULE #2: Paragraph tags (p) can ONLY contain text and inline elements
   ❌ WRONG: <p>Text<div>More</div></p>
@@ -236,25 +251,45 @@ RULE #2: Paragraph tags (p) can ONLY contain text and inline elements
 
 RULE #3: Label tags must close immediately, cannot wrap inputs
   ❌ WRONG: <label>Name<input /></label>
+  ❌ WRONG: <label>Quantity<Input type="number" /></label>
   ✅ CORRECT: <label>Name</label>\\n<input />
+  ✅ CORRECT: <label>Quantity</label>\\n<Input type="number" />
 
 RULE #4: Every opening tag MUST have a matching closing tag
   ❌ WRONG: <h1>Title\\n<p>Text</p>
+  ❌ WRONG: <button onClick={handler}>Click Here
   ✅ CORRECT: <h1>Title</h1>\\n<p>Text</p>
+  ✅ CORRECT: <button onClick={handler}>Click Here</button>
 
 RULE #5: Opening and closing tags MUST match EXACTLY
   ❌ WRONG: <div>Content</i>
   ❌ WRONG: <input>Content</div>
+  ❌ WRONG: <Button>Click</button>
+  ❌ WRONG: <button>Click</Button>
   ✅ CORRECT: <div>Content</div>
   ✅ CORRECT: <input />
+  ✅ CORRECT: <Button>Click</Button>
+  ✅ CORRECT: <button>Click</button>
 
-VALIDATION: Before returning code, verify:
-- ALL arrow functions use => not =
-- ALL attributes have proper spacing between them
-- NO <p> or <div> inside <h1>-<h6>
-- ALL <label> tags closed before <input>
-- EVERY opening tag has matching closing tag with SAME tag name
-- ALL self-closing tags end with />
+RULE #6: JSX attribute values containing JSX must be properly structured
+  ❌ WRONG: <button className="px-4" onClick={() => action()}>Click</button className="rounded">
+  ❌ WRONG: onClick={() = className="btn"> action()}>
+  ✅ CORRECT: <button className="px-4 rounded" onClick={() => action()}>Click</button>
+
+RULE #7: Try/catch blocks must have catch or finally clause
+  ❌ WRONG: try { code } (no catch or finally)
+  ✅ CORRECT: try { code } catch (error) { handle }
+  ✅ CORRECT: try { code } finally { cleanup }
+
+VALIDATION CHECKLIST: Before returning code, verify EVERY file:
+✓ ALL arrow functions use => not =
+✓ ALL attributes have proper spacing between them
+✓ NO <p> or <div> inside <h1>-<h6>
+✓ ALL <label> tags closed before <Input> or <input>
+✓ EVERY opening tag has matching closing tag with SAME tag name (case-sensitive)
+✓ ALL self-closing tags end with />
+✓ NO attribute syntax mixed with tag content (e.g. closing tag with attribute)
+✓ ALL try blocks have catch or finally
 
 IMPORTANT: Files containing JSX MUST use the .tsx extension (e.g. src/App.tsx, src/components/MyComp.tsx). Never use .ts for files with JSX/HTML markup.
 `.trim()
@@ -393,6 +428,16 @@ YOUR TASK:
 
 REMINDER: Follow the DESIGN GUIDELINES from the system prompt. The app must look polished and modern — dark theme, rounded cards, shadcn/ui components, proper typography hierarchy.
 
+⚠️ BEFORE RETURNING CODE - VALIDATION CHECKLIST:
+✓ ALL event handlers use (e: React.EventType<HTMLElement>) with COLON, not (e<HTMLElement>)
+✓ ALL arrow functions in JSX use => not =
+✓ ALL JSX opening and closing tags match EXACTLY (case-sensitive)
+✓ NO block elements (<p>, <div>) nested inside <h1>-<h6>
+✓ ALL <label> tags close before <Input> or <input>
+✓ ALL self-closing tags end with />
+✓ ALL JSX attributes have proper spacing between them
+✓ ALL try blocks have catch or finally clause
+
 ${OUTPUT_FORMAT_RULES}`
 }
 
@@ -425,6 +470,16 @@ CURRENT FILES:
 ${filesContext}
 
 Apply the refinement. Return ONLY the files you are modifying. Do not return unchanged files.
+
+⚠️ BEFORE RETURNING CODE - VALIDATION CHECKLIST:
+✓ ALL event handlers use (e: React.EventType<HTMLElement>) with COLON, not (e<HTMLElement>)
+✓ ALL arrow functions in JSX use => not =
+✓ ALL JSX opening and closing tags match EXACTLY (case-sensitive)
+✓ NO block elements (<p>, <div>) nested inside <h1>-<h6>
+✓ ALL <label> tags close before <Input> or <input>
+✓ ALL self-closing tags end with />
+✓ ALL JSX attributes have proper spacing between them
+✓ ALL try blocks have catch or finally clause
 
 Return valid JSON with this structure:
 {
@@ -475,6 +530,38 @@ export function buildReviewPrompt({ code, filePath }: BuildReviewPromptOptions):
 \`\`\`typescript
 ${code}
 \`\`\`
+
+CRITICAL SYNTAX ERRORS TO FIX:
+
+1. TypeScript event handler parameters:
+   ❌ WRONG: (e<HTMLInputElement>) or (e<HTMLButtonElement>)
+   ✅ CORRECT: (e: React.ChangeEvent<HTMLInputElement>) or (e: React.MouseEvent<HTMLButtonElement>)
+
+2. Arrow functions in JSX attributes:
+   ❌ WRONG: onClick={() = doSomething()}
+   ❌ WRONG: onChange={() = className="..."> setValue(x)}
+   ✅ CORRECT: onClick={() => doSomething()}
+
+3. JSX tag matching:
+   ❌ WRONG: <h1>Title<p>Text</p></h1>
+   ❌ WRONG: <Button>Click</button>
+   ❌ WRONG: <div>Content</i>
+   ✅ CORRECT: <h1>Title</h1><p>Text</p>
+   ✅ CORRECT: <Button>Click</Button>
+
+4. Self-closing tags:
+   ❌ WRONG: <input type="text">
+   ❌ WRONG: <Input name="email">
+   ✅ CORRECT: <input type="text" />
+   ✅ CORRECT: <Input name="email" />
+
+5. JSX attribute spacing:
+   ❌ WRONG: <div className="x"onClick={fn}>
+   ✅ CORRECT: <div className="x" onClick={fn}>
+
+6. Try/catch blocks:
+   ❌ WRONG: try { code } (missing catch or finally)
+   ✅ CORRECT: try { code } catch (error) { handle }
 
 Find and fix ALL syntax errors. Return ONLY a valid JSON object:
 {
