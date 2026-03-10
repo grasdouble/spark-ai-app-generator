@@ -91,11 +91,11 @@ development_status:
   # EPIC 5 — Observability, Pipeline & Incremental Changes
   # Priority: 5 (Medium) | FRs: FR3, FR15, FR18 | NFRs: NFR5
   # ─────────────────────────────────────────────────────────────────────────────
-  epic-5: in-progress
-  5-1-create-observability-logger: ready-for-dev
-  5-2-wire-observability-to-all-callllm-calls: ready-for-dev
-  5-3-define-explicit-pipeline-interface-and-intent-classification: ready-for-dev
-  5-4-implement-incremental-json-change-format: ready-for-dev
+  epic-5: done
+  5-1-create-observability-logger: review
+  5-2-wire-observability-to-all-callllm-calls: review
+  5-3-define-explicit-pipeline-interface-and-intent-classification: review
+  5-4-implement-incremental-json-change-format: review
   epic-5-retrospective: optional
 
   # ─────────────────────────────────────────────────────────────────────────────

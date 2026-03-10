@@ -373,15 +373,19 @@ USER REFINEMENT: "${refinement}"
 CURRENT FILES:
 ${filesContext}
 
-Apply the refinement. Return ONLY the files you are modifying.
+Apply the refinement. Return ONLY the files you are modifying. Do not return unchanged files.
 
-Return ONLY a valid JSON object:
+Return valid JSON with this structure:
 {
   "changes": [
-    { "path": "src/App.tsx", "content": "full updated content" }
+    { "path": "src/App.tsx", "content": "...complete updated file content..." },
+    { "path": "src/index.css", "content": "...complete updated CSS content..." }
   ]
 }
-Return ONLY modified files. Do NOT wrap in markdown. Return raw JSON only.`
+
+IMPORTANT: Each file in "changes" must contain the COMPLETE file content, not a diff.
+If you must return all files, use the key "files" instead of "changes".
+Do NOT wrap in markdown code fences. Return raw JSON only.`
 }
 
 /**

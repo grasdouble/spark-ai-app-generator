@@ -351,3 +351,69 @@ describe('buildSuggestionPrompt', () => {
     expect(result).toContain('3')
   })
 })
+
+// ─────────────────────────────────────────────────────────────────────────────
+// buildRefinePrompt — Story 5.4: Incremental JSON change format (AC #1, #2)
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('buildRefinePrompt — Story 5.4: incremental format (AC #1, #2)', () => {
+  const files = [
+    { path: 'src/App.tsx', content: 'APP_CONTENT', language: 'tsx' },
+    { path: 'src/index.css', content: 'CSS_CONTENT', language: 'css' },
+  ]
+
+  it('output includes "Return ONLY the files you are modifying" (AC #2)', () => {
+    const result = buildRefinePrompt({
+      originalPrompt: 'test app',
+      refinement: 'add a button',
+      currentFiles: files,
+    })
+    expect(result).toContain('Return ONLY the files you are modifying')
+  })
+
+  it('output includes "Do not return unchanged files" instruction', () => {
+    const result = buildRefinePrompt({
+      originalPrompt: 'test app',
+      refinement: 'add a button',
+      currentFiles: files,
+    })
+    expect(result).toContain('Do not return unchanged files')
+  })
+
+  it('output includes "changes" key in the format example (AC #1)', () => {
+    const result = buildRefinePrompt({
+      originalPrompt: 'test app',
+      refinement: 'add a button',
+      currentFiles: files,
+    })
+    expect(result).toContain('"changes"')
+  })
+
+  it('output includes fallback instruction: use "files" key if returning all files (AC #5)', () => {
+    const result = buildRefinePrompt({
+      originalPrompt: 'test app',
+      refinement: 'add a button',
+      currentFiles: files,
+    })
+    expect(result).toContain('"files"')
+    expect(result).toContain('files')
+  })
+
+  it('instructs to return complete file content (not a diff)', () => {
+    const result = buildRefinePrompt({
+      originalPrompt: 'test app',
+      refinement: 'add a button',
+      currentFiles: files,
+    })
+    expect(result).toContain('COMPLETE')
+  })
+
+  it('instructs not to wrap in markdown code fences', () => {
+    const result = buildRefinePrompt({
+      originalPrompt: 'test app',
+      refinement: 'add a button',
+      currentFiles: files,
+    })
+    expect(result).toContain('raw JSON')
+  })
+})

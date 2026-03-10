@@ -1,6 +1,6 @@
 # Story 5.1: Create observability logger
 
-Status: ready-for-dev
+Status: review
 
 ## Story
 
@@ -18,22 +18,22 @@ so that every LLM call emits structured metrics I can use to diagnose failures a
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: Create `src/lib/observability.ts` with `LLMCallEvent` interface and `logLLMCall()` (AC: #1, #2)
-  - [ ] Export `interface LLMCallEvent { model: string; task: string; promptLengthChars: number; responseLengthChars: number; durationMs: number; filesGenerated?: number; error?: string }`
-  - [ ] Export `function logLLMCall(event: LLMCallEvent): void`
-- [ ] Task 2: Implement the log output (AC: #3, #4, #5)
-  - [ ] Calculate `promptTokensEst = Math.ceil(event.promptLengthChars / 4)`
-  - [ ] Calculate `responseTokensEst = Math.ceil(event.responseLengthChars / 4)`
-  - [ ] Emit via `console.debug('[spark:llm]', { ...event, promptTokensEst, responseTokensEst })`
-  - [ ] Never throw — wrap in try/catch if needed
-- [ ] Task 3: Export a `measureLLMCall()` helper for timing (convenience) (AC: #2)
-  - [ ] `function measureLLMCall(): () => number` — returns a `stop()` function that returns elapsed ms
-  - [ ] Implementation: `const start = performance.now(); return () => Math.round(performance.now() - start)`
-- [ ] Task 4: Write unit tests (AC: #1, #2, #3, #4)
-  - [ ] Test: `logLLMCall({ model: 'gpt-4o', task: 'generate', promptLengthChars: 1000, responseLengthChars: 2000, durationMs: 500 })` emits via `console.debug`
-  - [ ] Test: token estimates are correct (`promptTokensEst = 250`, `responseTokensEst = 500`)
-  - [ ] Test: optional `filesGenerated` and `error` fields are included when provided
-  - [ ] Test: `measureLLMCall()` returns a function that returns a number > 0
+- [x] Task 1: Create `src/lib/observability.ts` with `LLMCallEvent` interface and `logLLMCall()` (AC: #1, #2)
+  - [x] Export `interface LLMCallEvent { model: string; task: string; promptLengthChars: number; responseLengthChars: number; durationMs: number; filesGenerated?: number; error?: string }`
+  - [x] Export `function logLLMCall(event: LLMCallEvent): void`
+- [x] Task 2: Implement the log output (AC: #3, #4, #5)
+  - [x] Calculate `promptTokensEst = Math.ceil(event.promptLengthChars / 4)`
+  - [x] Calculate `responseTokensEst = Math.ceil(event.responseLengthChars / 4)`
+  - [x] Emit via `console.debug('[spark:llm]', { ...event, promptTokensEst, responseTokensEst })`
+  - [x] Never throw — wrap in try/catch if needed
+- [x] Task 3: Export a `measureLLMCall()` helper for timing (convenience) (AC: #2)
+  - [x] `function measureLLMCall(): () => number` — returns a `stop()` function that returns elapsed ms
+  - [x] Implementation: `const start = performance.now(); return () => Math.round(performance.now() - start)`
+- [x] Task 4: Write unit tests (AC: #1, #2, #3, #4)
+  - [x] Test: `logLLMCall({ model: 'gpt-4o', task: 'generate', promptLengthChars: 1000, responseLengthChars: 2000, durationMs: 500 })` emits via `console.debug`
+  - [x] Test: token estimates are correct (`promptTokensEst = 250`, `responseTokensEst = 500`)
+  - [x] Test: optional `filesGenerated` and `error` fields are included when provided
+  - [x] Test: `measureLLMCall()` returns a function that returns a number > 0
 
 ## Dev Notes
 
@@ -123,3 +123,27 @@ This story only creates the logger. Story 5.2 wires it into `callLLM()`. Keeping
 ```bash
 npx vitest run src/lib/observability.test.ts
 ```
+
+## Dev Agent Record
+
+### Implementation Summary
+
+- `src/lib/observability.ts` created with exact implementation from Dev Notes
+- `src/lib/observability.test.ts` created with 9 unit tests covering all 4 AC test cases
+
+### Test Results
+
+- **9/9 tests passed** — `npx vitest run src/lib/observability.test.ts`
+- Tests cover: `console.debug` emission, token estimate correctness (promptTokensEst=250, responseTokensEst=500), optional fields (`filesGenerated`, `error`), no-throw guarantee, void return, `measureLLMCall()` timing accuracy, integer output, elapsed time growth
+
+### File List
+
+- **CREATED** `src/lib/observability.ts`
+- **CREATED** `src/lib/observability.test.ts`
+- **MODIFIED** `_bmad-output/implementation-artifacts/5-1-create-observability-logger.md`
+- **MODIFIED** `_bmad-output/implementation-artifacts/sprint-status.yaml`
+
+### Decisions
+
+- No deviations from Dev Notes implementation — exact code copied verbatim as instructed
+- Pre-existing LSP errors in `code-reviewer.ts`, `__tests__/response-parser.test.ts`, etc. are out of scope (noted in Dev Notes)

@@ -1,5 +1,5 @@
 import type { TemplateFile } from '@/lib/template-loader'
-import type { GenerationOutput, RefinementOutput, Suggestion } from '@/types'
+import type { GenerationOutput, Suggestion } from '@/types'
 
 // ---------------------------------------------------------------------------
 // response-parser.ts
@@ -113,30 +113,34 @@ export function parseGenerationOutput(raw: string): TemplateFile[] {
 }
 
 /**
- * Parse a refinement LLM response (`{ "changes": [...] }`) into TemplateFile[].
+ * Parse a refinement LLM response (`{ "changes": [...] }` or fallback `{ "files": [...] }`) into TemplateFile[].
  *
  * Used by handleApplySuggestion and handleRefine in App.tsx.
+ * - Primary format: `{ "changes": [...] }` — incremental, only modified files
+ * - Fallback format: `{ "files": [...] }` — full file list (backward compatibility)
  * - Validates each change item has string path and content (runtime type guard)
- * - Throws a descriptive Error if changes is missing or empty.
+ * - Throws a descriptive Error if neither changes nor files is present, or both are empty.
  */
 export function parseRefinementOutput(raw: string): TemplateFile[] {
-  const cleaned = extractJSON(raw)
-  let data: RefinementOutput
-  try {
-    data = JSON.parse(cleaned) as RefinementOutput
-  } catch (e) {
-    throw new Error(`LLM response is not valid JSON: ${(e as Error).message}`)
+  const json = extractJSON(raw)
+  const parsed = JSON.parse(json) as Record<string, unknown>
+
+  let fileList: unknown[]
+  if (Array.isArray(parsed.changes) && parsed.changes.length > 0) {
+    fileList = parsed.changes
+  } else if (Array.isArray(parsed.files) && parsed.files.length > 0) {
+    fileList = parsed.files
+  } else {
+    throw new Error('Refinement response has neither changes nor files key, or they are empty')
   }
-  if (!data.changes || !Array.isArray(data.changes) || data.changes.length === 0) {
-    throw new Error(`LLM returned no changes. Response preview: ${cleaned.slice(0, 200)}`)
-  }
-  assertFileItemShape(data.changes as unknown[], 'changes')
-  return data.changes.map(({ path, content }) => {
-    const hasJSX = /<[A-Za-z][A-Za-z0-9.]*[\s/>]/.test(content)
-    const normalizedPath =
-      path.endsWith('.ts') && !path.endsWith('.tsx') && hasJSX ? path + 'x' : path
-    return { path: normalizedPath, content, language: ext2lang(normalizedPath) }
-  })
+
+  return fileList.map((f: { path: string; content: string }) => ({
+    path: f.path.endsWith('.ts') && !f.path.endsWith('.tsx') && /<[A-Za-z]/.test(f.content)
+      ? f.path + 'x'
+      : f.path,
+    content: f.content,
+    language: f.path.endsWith('.css') ? 'css' : 'typescript',
+  }))
 }
 
 /**

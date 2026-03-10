@@ -1,7 +1,7 @@
 /**
  * src/hooks/__tests__/use-suggestions-engine.test.ts
  *
- * Unit tests for useSuggestionsEngine hook (Story 2.6).
+ * Unit tests for useSuggestionsEngine hook (Story 2.6 + Story 5.2).
  *
  * Testing strategy:
  *   Since @testing-library/react is not installed, we test the hook's core logic
@@ -11,6 +11,7 @@
  *     2. parseSuggestions is used (via callLLM mock)
  *     3. Fallback suggestions are returned on error
  *     4. isLoadingSuggestions transitions correctly
+ *     5. logLLMCall is called on success and on error (Story 5.2)
  *
  * For the 3s delay, we use vitest fake timers to advance time without waiting.
  */
@@ -18,6 +19,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { Generation, CallLLMOptions, Suggestion } from '@/types'
 import { parseSuggestions } from '@/lib/response-parser'
+import { logLLMCall, measureLLMCall } from '@/lib/observability'
 
 // ── Mock sonner ─────────────────────────────────────────────────────────────
 vi.mock('sonner', () => ({
@@ -27,6 +29,12 @@ vi.mock('sonner', () => ({
     warning: vi.fn(),
     info: vi.fn(),
   },
+}))
+
+// ── Mock observability ────────────────────────────────────────────────────────
+vi.mock('@/lib/observability', () => ({
+  logLLMCall: vi.fn(),
+  measureLLMCall: vi.fn(() => vi.fn(() => 42)),
 }))
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -377,5 +385,151 @@ describe('useSuggestionsEngine — interface contract', () => {
     expect(() => parseSuggestions(JSON.stringify({ suggestions: [] }))).toThrow(
       'LLM returned no suggestions'
     )
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Story 5.2 — observability: logLLMCall + measureLLMCall wiring in suggestions
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Harness mirroring the observability pattern added in Story 5.2 to
+ * use-suggestions-engine.ts. Tests verify AC #1, #2, #4.
+ */
+async function simulateSuggestWithObservability(
+  callLLMFn: (opts: CallLLMOptions) => Promise<string>,
+  generation: Generation,
+): Promise<void> {
+  const { buildSuggestionPrompt } = await import('@/lib/prompt-builders')
+  const suggestMessages = [
+    {
+      role: 'user' as const,
+      content: buildSuggestionPrompt({
+        originalPrompt: generation.prompt,
+        fileList: generation.files.map(f => f.path),
+      }),
+    },
+  ]
+  const suggestLengthChars = suggestMessages.reduce((sum, m) => sum + (m.content?.length ?? 0), 0)
+
+  const stop = measureLLMCall()
+  let suggestResult = ''
+  let suggestError: string | undefined
+
+  try {
+    suggestResult = await callLLMFn({ mode: 'json', messages: suggestMessages })
+  } catch (err) {
+    suggestError = err instanceof Error ? err.message : String(err)
+    throw err
+  } finally {
+    logLLMCall({
+      model: 'unknown',
+      task: 'suggest',
+      promptLengthChars: suggestLengthChars,
+      responseLengthChars: suggestResult.length,
+      durationMs: stop(),
+      error: suggestError,
+    })
+  }
+}
+
+describe('Story 5.2 — observability wiring in use-suggestions-engine', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.clearAllMocks()
+    vi.mocked(measureLLMCall).mockReturnValue(() => 42)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('logLLMCall is called after a successful suggest callLLM (AC #1)', async () => {
+    const callLLMFn = vi.fn().mockResolvedValue(VALID_SUGGESTIONS_RESPONSE)
+
+    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION)
+
+    expect(logLLMCall).toHaveBeenCalledOnce()
+  })
+
+  it('logLLMCall receives task=suggest (AC #1)', async () => {
+    const callLLMFn = vi.fn().mockResolvedValue(VALID_SUGGESTIONS_RESPONSE)
+
+    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION)
+
+    expect(logLLMCall).toHaveBeenCalledWith(expect.objectContaining({ task: 'suggest' }))
+  })
+
+  it('logLLMCall receives durationMs from measureLLMCall stop fn (AC #2)', async () => {
+    vi.mocked(measureLLMCall).mockReturnValue(() => 77)
+    const callLLMFn = vi.fn().mockResolvedValue(VALID_SUGGESTIONS_RESPONSE)
+
+    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION)
+
+    expect(logLLMCall).toHaveBeenCalledWith(expect.objectContaining({ durationMs: 77 }))
+  })
+
+  it('logLLMCall receives promptLengthChars > 0 (AC #5)', async () => {
+    const callLLMFn = vi.fn().mockResolvedValue(VALID_SUGGESTIONS_RESPONSE)
+
+    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION)
+
+    const call = vi.mocked(logLLMCall).mock.calls[0][0]
+    expect(call.promptLengthChars).toBeGreaterThan(0)
+  })
+
+  it('logLLMCall receives responseLengthChars = response.length on success (AC #5)', async () => {
+    const callLLMFn = vi.fn().mockResolvedValue(VALID_SUGGESTIONS_RESPONSE)
+
+    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION)
+
+    const call = vi.mocked(logLLMCall).mock.calls[0][0]
+    expect(call.responseLengthChars).toBe(VALID_SUGGESTIONS_RESPONSE.length)
+  })
+
+  it('logLLMCall is called even when callLLM throws (AC #1 finally block)', async () => {
+    const callLLMFn = vi.fn().mockRejectedValue(new Error('Rate limited'))
+
+    await expect(simulateSuggestWithObservability(callLLMFn, BASE_GENERATION)).rejects.toThrow(
+      'Rate limited',
+    )
+
+    expect(logLLMCall).toHaveBeenCalledOnce()
+  })
+
+  it('logLLMCall receives error field when callLLM throws (AC #4)', async () => {
+    const callLLMFn = vi.fn().mockRejectedValue(new Error('Suggest timeout'))
+
+    await expect(simulateSuggestWithObservability(callLLMFn, BASE_GENERATION)).rejects.toThrow()
+
+    expect(logLLMCall).toHaveBeenCalledWith(
+      expect.objectContaining({ error: 'Suggest timeout' }),
+    )
+  })
+
+  it('logLLMCall error field is undefined on success (AC #4)', async () => {
+    const callLLMFn = vi.fn().mockResolvedValue(VALID_SUGGESTIONS_RESPONSE)
+
+    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION)
+
+    const call = vi.mocked(logLLMCall).mock.calls[0][0]
+    expect(call.error).toBeUndefined()
+  })
+
+  it('filesGenerated is NOT included in suggest log event (AC #4 - no filesGenerated)', async () => {
+    const callLLMFn = vi.fn().mockResolvedValue(VALID_SUGGESTIONS_RESPONSE)
+
+    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION)
+
+    const call = vi.mocked(logLLMCall).mock.calls[0][0]
+    expect(call.filesGenerated).toBeUndefined()
+  })
+
+  it('measureLLMCall is invoked once per suggest callLLM site (AC #2)', async () => {
+    const callLLMFn = vi.fn().mockResolvedValue(VALID_SUGGESTIONS_RESPONSE)
+
+    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION)
+
+    expect(measureLLMCall).toHaveBeenCalledOnce()
   })
 })

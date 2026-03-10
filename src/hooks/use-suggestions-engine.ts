@@ -18,6 +18,7 @@ import { useState } from 'react'
 import type { Generation, Suggestion, CallLLMOptions } from '@/types'
 import { buildSuggestionPrompt } from '@/lib/prompt-builders'
 import { parseSuggestions } from '@/lib/response-parser'
+import { logLLMCall, measureLLMCall } from '@/lib/observability'
 
 // ── Rate-limit cooldown ────────────────────────────────────────────────────────
 // Fixed pre-emptive pause between the main generation call and the suggestion
@@ -48,22 +49,42 @@ export function useSuggestionsEngine({ callLLM }: UseSuggestionsEngineOptions) {
 
     try {
       // Story 3.4: suggestions use 'minimal' context — app summary + file paths only
-      const result = await callLLM({
-        mode: 'json',
-        messages: [
+      const suggestMessages = [
           {
-            role: 'user',
+            role: 'user' as const,
             content: buildSuggestionPrompt({
               originalPrompt: generation.prompt,
               fileList: generation.files.map(f => f.path),
             }),
           },
-        ],
-      })
+        ]
+      const suggestLengthChars = suggestMessages.reduce((sum, m) => sum + (m.content?.length ?? 0), 0)
+
+      const stopSuggest = measureLLMCall()
+      let suggestResult = ''
+      let suggestError: string | undefined
+      try {
+        suggestResult = await callLLM({
+          mode: 'json',
+          messages: suggestMessages,
+        })
+      } catch (err) {
+        suggestError = err instanceof Error ? err.message : String(err)
+        throw err
+      } finally {
+        logLLMCall({
+          model: 'unknown',
+          task: 'suggest',
+          promptLengthChars: suggestLengthChars,
+          responseLengthChars: suggestResult.length,
+          durationMs: stopSuggest(),
+          error: suggestError,
+        })
+      }
 
       // Story 2.7 Task 2: use parseSuggestions() from response-parser.ts
       // instead of raw JSON.parse(extractJSON(...))
-      const parsed = parseSuggestions(result)
+      const parsed = parseSuggestions(suggestResult)
       setSuggestions(parsed)
     } catch {
       // Non-critical — show fallback suggestions so UI never shows empty list

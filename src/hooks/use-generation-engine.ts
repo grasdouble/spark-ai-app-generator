@@ -15,10 +15,12 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import type { Generation, Suggestion, CallLLMOptions } from '@/types'
 import type { TemplateFile, TemplateManifest } from '@/lib/template-loader'
-import { buildSystemPrompt, buildGeneratePrompt, buildRefinePrompt, selectContextLevel, selectContextFiles } from '@/lib/prompt-builders'
-import { parseGenerationOutput, parseRefinementOutput } from '@/lib/response-parser'
+import { buildSystemPrompt, buildRefinePrompt, selectContextLevel, selectContextFiles } from '@/lib/prompt-builders'
+import { parseRefinementOutput } from '@/lib/response-parser'
 import { reviewGeneratedFiles } from '@/lib/code-reviewer'
 import { validateOutput } from '@/lib/output-validator'
+import { logLLMCall, measureLLMCall } from '@/lib/observability'
+import { runGenerationPipeline } from '@/lib/generation-pipeline'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Public interfaces
@@ -85,40 +87,73 @@ export function useGenerationEngine({
     }
 
     setIsGenerating(true)
+    setStreamingContent('')
 
     try {
-      // Story 3.4: use context level 'full' for generation (all custom files, no ui/)
-      const contextLevel = selectContextLevel('generate')
-      const contextFiles = selectContextFiles(contextLevel, templateFiles)
-
-      setStreamingContent('')
-      const result = await callLLM({
-        mode: 'streaming',
-        messages: [
-          { role: 'system', content: buildSystemPrompt({ templateManifest }) },
-          {
-            role: 'user',
-            content: buildGeneratePrompt({
-              userRequest: prompt,
-              contextFiles,
-              contextLevel,
-            }),
-          },
-        ],
-        onChunk: partial => {
-          setStreamingContent(partial)
-        },
-      })
-      setStreamingContent('')
-
-      if (!result || result.trim() === '') {
-        throw new Error('Empty response from LLM')
+      // Story 5.3: delegate to runGenerationPipeline for intent classification + pipeline orchestration
+      const pipelineCallLLM = async (options: import('@/types').CallLLMOptions): Promise<string> => {
+        const stopGenerate = measureLLMCall()
+        const promptLengthChars = options.messages.reduce((sum, m) => sum + (m.content?.length ?? 0), 0)
+        let result = ''
+        let generateError: string | undefined
+        try {
+          result = await callLLM({
+            ...options,
+            onChunk: partial => {
+              setStreamingContent(partial)
+            },
+          })
+          if (!result || result.trim() === '') {
+            throw new Error('Empty response from LLM')
+          }
+          return result
+        } catch (err) {
+          generateError = err instanceof Error ? err.message : String(err)
+          throw err
+        } finally {
+          logLLMCall({
+            model: 'unknown',
+            task: 'generate',
+            promptLengthChars,
+            responseLengthChars: result.length,
+            durationMs: stopGenerate(),
+            error: generateError,
+          })
+        }
       }
 
-      const generatedFiles = parseGenerationOutput(result)
+      // onPreviewReady: triggers React state update with merged files
+      const onPreviewReady = (files: TemplateFile[]) => {
+        setCurrentGeneration(prev => prev ? { ...prev, files } : null)
+      }
 
-      // Story 4.1/4.2: post-generation validation (advisory — no LLM calls)
-      const validation = validateOutput(generatedFiles)
+      const { files: mergedFiles, validation } = await runGenerationPipeline(
+        {
+          userPrompt: prompt,
+          hasCurrentGeneration: false,
+          currentFiles: templateFiles,
+        },
+        {
+          callLLM: pipelineCallLLM,
+          templateFiles,
+          onPreviewReady,
+          templateManifest,
+        },
+      )
+
+      setStreamingContent('')
+
+      // AC #3: log filesGenerated count post-parse
+      logLLMCall({
+        model: 'unknown',
+        task: 'generate',
+        promptLengthChars: 0,
+        responseLengthChars: 0,
+        durationMs: 0,
+        filesGenerated: mergedFiles.length,
+      })
+
+      // Surface validation issues (advisory — generation still saved)
       if (validation.errors.length > 0) {
         validation.errors.forEach(err => toast.error(err))
       }
@@ -137,15 +172,14 @@ export function useGenerationEngine({
         )
       }
 
-      // Story 4.2: use filteredFiles (files that passed the allowed-files gate)
+      // Merge reviewed files over pipeline-merged files
       const reviewedFiles = reviewResult.files
-      const allFiles = templateFiles.map(templateFile => {
-        const generatedFile = reviewedFiles.find((f: TemplateFile) => f.path === templateFile.path)
-        return generatedFile || templateFile
+      const allFiles = mergedFiles.map(templateFile => {
+        const reviewedFile = reviewedFiles.find((f: TemplateFile) => f.path === templateFile.path)
+        return reviewedFile || templateFile
       })
-
       reviewedFiles.forEach((genFile: TemplateFile) => {
-        if (!templateFiles.find(tf => tf.path === genFile.path)) {
+        if (!mergedFiles.find(tf => tf.path === genFile.path)) {
           allFiles.push(genFile)
         }
       })
@@ -185,15 +219,12 @@ export function useGenerationEngine({
       const contextLevel = selectContextLevel('refine')
       const contextFiles = selectContextFiles(contextLevel, currentGeneration.files)
 
-      setStreamingContent('')
-      const result = await callLLM({
-        mode: 'streaming',
-        messages: [
+      const refineMessages = [
           // outputFormat: 'none' — the refine user prompt already defines the JSON structure
           // ({ "changes": [...] }). Omitting OUTPUT_FORMAT_RULES avoids contradicting it.
-          { role: 'system', content: buildSystemPrompt({ templateManifest, outputFormat: 'none' }) },
+          { role: 'system' as const, content: buildSystemPrompt({ templateManifest, outputFormat: 'none' }) },
           {
-            role: 'user',
+            role: 'user' as const,
             content: buildRefinePrompt({
               originalPrompt: currentGeneration.prompt,
               refinement,
@@ -201,14 +232,37 @@ export function useGenerationEngine({
               contextLevel,
             }),
           },
-        ],
-        onChunk: partial => {
-          setStreamingContent(partial)
-        },
-      })
+        ]
+      const refineLengthChars = refineMessages.reduce((sum, m) => sum + (m.content?.length ?? 0), 0)
+
+      setStreamingContent('')
+      const stopRefine = measureLLMCall()
+      let refineResult = ''
+      let refineError: string | undefined
+      try {
+        refineResult = await callLLM({
+          mode: 'streaming',
+          messages: refineMessages,
+          onChunk: partial => {
+            setStreamingContent(partial)
+          },
+        })
+      } catch (err) {
+        refineError = err instanceof Error ? err.message : String(err)
+        throw err
+      } finally {
+        logLLMCall({
+          model: 'unknown',
+          task: 'refine',
+          promptLengthChars: refineLengthChars,
+          responseLengthChars: refineResult.length,
+          durationMs: stopRefine(),
+          error: refineError,
+        })
+      }
       setStreamingContent('')
 
-      const parsedFiles = parseRefinementOutput(result)
+      const parsedFiles = parseRefinementOutput(refineResult)
 
       if (parsedFiles.length === 0) {
         toast.warning(
@@ -280,15 +334,12 @@ export function useGenerationEngine({
       const contextLevel = selectContextLevel('refine')
       const contextFiles = selectContextFiles(contextLevel, currentGeneration.files)
 
-      setStreamingContent('')
-      const result = await callLLM({
-        mode: 'streaming',
-        messages: [
+      const applyMessages = [
           // outputFormat: 'none' — the refine user prompt already defines the JSON structure
           // ({ "changes": [...] }). Omitting OUTPUT_FORMAT_RULES avoids contradicting it.
-          { role: 'system', content: buildSystemPrompt({ templateManifest, outputFormat: 'none' }) },
+          { role: 'system' as const, content: buildSystemPrompt({ templateManifest, outputFormat: 'none' }) },
           {
-            role: 'user',
+            role: 'user' as const,
             content: buildRefinePrompt({
               originalPrompt: currentGeneration.prompt,
               refinement: `${suggestion.title} - ${suggestion.description}`,
@@ -296,13 +347,36 @@ export function useGenerationEngine({
               contextLevel,
             }),
           },
-        ],
-        onChunk: partial => {
-          setStreamingContent(partial)
-        },
-      })
+        ]
+      const applyLengthChars = applyMessages.reduce((sum, m) => sum + (m.content?.length ?? 0), 0)
+
       setStreamingContent('')
-      const parsedFiles = parseRefinementOutput(result)
+      const stopApply = measureLLMCall()
+      let applyResult = ''
+      let applyError: string | undefined
+      try {
+        applyResult = await callLLM({
+          mode: 'streaming',
+          messages: applyMessages,
+          onChunk: partial => {
+            setStreamingContent(partial)
+          },
+        })
+      } catch (err) {
+        applyError = err instanceof Error ? err.message : String(err)
+        throw err
+      } finally {
+        logLLMCall({
+          model: 'unknown',
+          task: 'apply-suggestion',
+          promptLengthChars: applyLengthChars,
+          responseLengthChars: applyResult.length,
+          durationMs: stopApply(),
+          error: applyError,
+        })
+      }
+      setStreamingContent('')
+      const parsedFiles = parseRefinementOutput(applyResult)
 
       if (parsedFiles.length === 0) {
         toast.warning(

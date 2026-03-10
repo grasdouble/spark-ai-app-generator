@@ -128,13 +128,45 @@ describe('parseRefinementOutput', () => {
     expect(result[0].language).toBe('typescript')
   })
 
-  it('should throw if changes key is missing', () => {
-    const raw = JSON.stringify({ files: [] })
-    expect(() => parseRefinementOutput(raw)).toThrow(/no changes/)
+  it('should parse valid { files: [...] } fallback and return TemplateFile[]', () => {
+    const raw = JSON.stringify({
+      files: [
+        { path: 'src/App.tsx', content: 'export default function App() { return <span /> }' },
+      ],
+    })
+    const result = parseRefinementOutput(raw)
+    expect(result).toHaveLength(1)
+    expect(result[0].path).toBe('src/App.tsx')
   })
 
-  it('should throw if changes array is empty', () => {
+  it('should throw if neither changes nor files key present', () => {
+    const raw = JSON.stringify({ other: [] })
+    expect(() => parseRefinementOutput(raw)).toThrow(/neither changes nor files/)
+  })
+
+  it('should throw if changes key is missing and files is empty', () => {
+    const raw = JSON.stringify({ files: [] })
+    expect(() => parseRefinementOutput(raw)).toThrow(/neither changes nor files/)
+  })
+
+  it('should throw if changes array is empty and no files key', () => {
     const raw = JSON.stringify({ changes: [] })
-    expect(() => parseRefinementOutput(raw)).toThrow(/no changes/)
+    expect(() => parseRefinementOutput(raw)).toThrow(/neither changes nor files/)
+  })
+
+  it('should normalize .ts files with JSX to .tsx', () => {
+    const raw = JSON.stringify({
+      changes: [{ path: 'src/MyComp.ts', content: '<div>Hello</div>' }],
+    })
+    const result = parseRefinementOutput(raw)
+    expect(result[0].path).toBe('src/MyComp.tsx')
+  })
+
+  it('should derive language css for .css files', () => {
+    const raw = JSON.stringify({
+      changes: [{ path: 'src/index.css', content: 'body {}' }],
+    })
+    const result = parseRefinementOutput(raw)
+    expect(result[0].language).toBe('css')
   })
 })

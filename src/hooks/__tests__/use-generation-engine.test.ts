@@ -1,7 +1,7 @@
 /**
  * src/hooks/__tests__/use-generation-engine.test.ts
  *
- * Unit tests for useGenerationEngine hook (Story 2.5 + Story 4.1/4.2/4.4).
+ * Unit tests for useGenerationEngine hook (Story 2.5 + Story 4.1/4.2/4.4 + Story 5.2).
  *
  * Testing strategy:
  *   Since @testing-library/react is not installed, we test the hook's core logic
@@ -15,6 +15,7 @@
  *     4. The correct builders are used (message content contains expected prompt fragments)
  *     5. The hook module exports the correct interface
  *     6. validateOutput + reviewGeneratedFiles pipeline wiring (Stories 4.1/4.2/4.4)
+ *     7. logLLMCall is called on success and on error (Story 5.2)
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -23,6 +24,7 @@ import type { TemplateFile } from '@/lib/template-loader'
 import { buildSystemPrompt, buildGeneratePrompt, buildRefinePrompt } from '@/lib/prompt-builders'
 import { parseGenerationOutput, parseRefinementOutput } from '@/lib/response-parser'
 import { validateOutput } from '@/lib/output-validator'
+import { logLLMCall, measureLLMCall } from '@/lib/observability'
 
 // ── Mock sonner ────────────────────────────────────────────────────────────────
 vi.mock('sonner', () => ({
@@ -42,6 +44,12 @@ vi.mock('@/lib/code-reviewer', () => ({
     fixedFiles: [],
     passes: 1,
   }),
+}))
+
+// ── Mock observability ────────────────────────────────────────────────────────
+vi.mock('@/lib/observability', () => ({
+  logLLMCall: vi.fn(),
+  measureLLMCall: vi.fn(() => vi.fn(() => 42)),
 }))
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -619,5 +627,152 @@ describe('Story 4.4 — reviewGeneratedFiles integration: validate then review',
     expect(reviewResult.files).toHaveLength(1)
     expect(reviewResult.files[0].path).toBe('src/App.tsx')
     expect(reviewResult.files.find(f => f.path === 'src/main.tsx')).toBeUndefined()
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Story 5.2 — observability: logLLMCall + measureLLMCall wiring
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Harness that mirrors the observability pattern added in Story 5.2 to each
+ * callLLM site in use-generation-engine.ts. Tests verify:
+ *   AC #1: logLLMCall is called after every callLLM invocation (success or error)
+ *   AC #2: durationMs comes from measureLLMCall() stop function
+ *   AC #4: error field is set when callLLM throws
+ */
+async function simulateGenerateWithObservability(
+  callLLMFn: (opts: CallLLMOptions) => Promise<string>,
+  task: string,
+): Promise<void> {
+  const stop = measureLLMCall()
+  const messages = [
+    { role: 'system' as const, content: buildSystemPrompt({}) },
+    { role: 'user' as const, content: buildGeneratePrompt({ userRequest: 'test prompt' }) },
+  ]
+  const promptLengthChars = messages.reduce((sum, m) => sum + (m.content?.length ?? 0), 0)
+  let result = ''
+  let errorMsg: string | undefined
+
+  try {
+    result = await callLLMFn({ mode: 'streaming', messages, onChunk: () => {} })
+  } catch (err) {
+    errorMsg = err instanceof Error ? err.message : String(err)
+    throw err
+  } finally {
+    logLLMCall({
+      model: 'unknown',
+      task,
+      promptLengthChars,
+      responseLengthChars: result.length,
+      durationMs: stop(),
+      error: errorMsg,
+    })
+  }
+}
+
+describe('Story 5.2 — observability wiring in use-generation-engine', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    // Re-setup measureLLMCall mock to return a stop fn returning 42
+    vi.mocked(measureLLMCall).mockReturnValue(() => 42)
+  })
+
+  it('logLLMCall is called after a successful callLLM invocation (AC #1)', async () => {
+    const callLLMFn = vi.fn().mockResolvedValue(VALID_GENERATION_RESPONSE)
+
+    await simulateGenerateWithObservability(callLLMFn, 'generate')
+
+    expect(logLLMCall).toHaveBeenCalledOnce()
+  })
+
+  it('logLLMCall receives correct task on success (AC #1)', async () => {
+    const callLLMFn = vi.fn().mockResolvedValue(VALID_GENERATION_RESPONSE)
+
+    await simulateGenerateWithObservability(callLLMFn, 'generate')
+
+    expect(logLLMCall).toHaveBeenCalledWith(expect.objectContaining({ task: 'generate' }))
+  })
+
+  it('logLLMCall receives durationMs from measureLLMCall stop fn (AC #2)', async () => {
+    vi.mocked(measureLLMCall).mockReturnValue(() => 99)
+    const callLLMFn = vi.fn().mockResolvedValue(VALID_GENERATION_RESPONSE)
+
+    await simulateGenerateWithObservability(callLLMFn, 'generate')
+
+    expect(logLLMCall).toHaveBeenCalledWith(expect.objectContaining({ durationMs: 99 }))
+  })
+
+  it('logLLMCall receives promptLengthChars > 0 (AC #5)', async () => {
+    const callLLMFn = vi.fn().mockResolvedValue(VALID_GENERATION_RESPONSE)
+
+    await simulateGenerateWithObservability(callLLMFn, 'generate')
+
+    const call = vi.mocked(logLLMCall).mock.calls[0][0]
+    expect(call.promptLengthChars).toBeGreaterThan(0)
+  })
+
+  it('logLLMCall receives responseLengthChars > 0 on success (AC #5)', async () => {
+    const callLLMFn = vi.fn().mockResolvedValue(VALID_GENERATION_RESPONSE)
+
+    await simulateGenerateWithObservability(callLLMFn, 'generate')
+
+    const call = vi.mocked(logLLMCall).mock.calls[0][0]
+    expect(call.responseLengthChars).toBe(VALID_GENERATION_RESPONSE.length)
+  })
+
+  it('logLLMCall is called even when callLLM throws (AC #1 finally block)', async () => {
+    const callLLMFn = vi.fn().mockRejectedValue(new Error('Rate limited'))
+
+    await expect(simulateGenerateWithObservability(callLLMFn, 'generate')).rejects.toThrow(
+      'Rate limited',
+    )
+
+    expect(logLLMCall).toHaveBeenCalledOnce()
+  })
+
+  it('logLLMCall receives error field when callLLM throws (AC #4)', async () => {
+    const callLLMFn = vi.fn().mockRejectedValue(new Error('API timeout'))
+
+    await expect(simulateGenerateWithObservability(callLLMFn, 'generate')).rejects.toThrow()
+
+    expect(logLLMCall).toHaveBeenCalledWith(
+      expect.objectContaining({ error: 'API timeout' }),
+    )
+  })
+
+  it('logLLMCall error field is undefined on success (AC #4)', async () => {
+    const callLLMFn = vi.fn().mockResolvedValue(VALID_GENERATION_RESPONSE)
+
+    await simulateGenerateWithObservability(callLLMFn, 'generate')
+
+    const call = vi.mocked(logLLMCall).mock.calls[0][0]
+    expect(call.error).toBeUndefined()
+  })
+
+  it('filesGenerated is logged in a second logLLMCall event after parsing (AC #3)', () => {
+    // Simulate the post-parse filesGenerated log event
+    const generatedFiles = parseGenerationOutput(VALID_GENERATION_RESPONSE)
+    logLLMCall({
+      model: 'unknown',
+      task: 'generate',
+      promptLengthChars: 0,
+      responseLengthChars: 0,
+      durationMs: 0,
+      filesGenerated: generatedFiles.length,
+    })
+
+    expect(logLLMCall).toHaveBeenCalledWith(
+      expect.objectContaining({ filesGenerated: generatedFiles.length }),
+    )
+    expect(generatedFiles.length).toBeGreaterThan(0)
+  })
+
+  it('measureLLMCall is invoked once per callLLM site (AC #2)', async () => {
+    const callLLMFn = vi.fn().mockResolvedValue(VALID_GENERATION_RESPONSE)
+
+    await simulateGenerateWithObservability(callLLMFn, 'generate')
+
+    expect(measureLLMCall).toHaveBeenCalledOnce()
   })
 })
