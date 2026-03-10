@@ -21,6 +21,8 @@ import { reviewGeneratedFiles } from '@/lib/code-reviewer'
 import { validateOutput } from '@/lib/output-validator'
 import { logLLMCall, measureLLMCall } from '@/lib/observability'
 import { runGenerationPipeline } from '@/lib/generation-pipeline'
+import { selectModel } from '@/lib/model-router'
+import type { ModelEntry } from '@/lib/model-router'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Public interfaces
@@ -31,6 +33,8 @@ export interface UseGenerationEngineOptions {
   templateFiles: TemplateFile[]
   templateManifest?: TemplateManifest
   onGenerationSaved: (generation: Generation) => void
+  availableModels?: ModelEntry[]
+  selectedModel?: string
 }
 
 export interface UseGenerationEngineReturn {
@@ -52,6 +56,8 @@ export function useGenerationEngine({
   templateFiles,
   templateManifest,
   onGenerationSaved,
+  availableModels = [],
+  selectedModel = '',
 }: UseGenerationEngineOptions): UseGenerationEngineReturn {
   const [isGenerating, setIsGenerating] = useState(false)
   const [streamingContent, setStreamingContent] = useState('')
@@ -63,7 +69,7 @@ export function useGenerationEngine({
    * The `_large` flag is intentionally ignored — model selection is handled upstream.
    */
   const callLLMForReview = (_prompt: string, _large: boolean): Promise<string> =>
-    callLLM({ mode: 'json', messages: [{ role: 'user', content: _prompt }] })
+    callLLM({ mode: 'json', messages: [{ role: 'user', content: _prompt }], task: 'review' })
 
   /**
    * Generate a new application from a user prompt.
@@ -99,6 +105,7 @@ export function useGenerationEngine({
         try {
           result = await callLLM({
             ...options,
+            task: 'generate',
             onChunk: partial => {
               setStreamingContent(partial)
             },
@@ -112,8 +119,7 @@ export function useGenerationEngine({
           throw err
         } finally {
           logLLMCall({
-            // TODO(epic-6): replace 'unknown' with actual model once model routing (Story 6.x) is implemented
-            model: 'unknown',
+            model: selectedModel || selectModel('generate', availableModels),
             task: 'generate',
             promptLengthChars,
             responseLengthChars: result.length,
@@ -146,8 +152,7 @@ export function useGenerationEngine({
 
       // AC #3: log filesGenerated count post-parse
       logLLMCall({
-        // TODO(epic-6): replace 'unknown' with actual model once model routing (Story 6.x) is implemented
-        model: 'unknown',
+        model: selectedModel || selectModel('generate', availableModels),
         task: 'generate',
         promptLengthChars: 0,
         responseLengthChars: 0,
@@ -245,6 +250,7 @@ export function useGenerationEngine({
         refineResult = await callLLM({
           mode: 'streaming',
           messages: refineMessages,
+          task: 'refine',
           onChunk: partial => {
             setStreamingContent(partial)
           },
@@ -254,8 +260,7 @@ export function useGenerationEngine({
         throw err
       } finally {
         logLLMCall({
-          // TODO(epic-6): replace 'unknown' with actual model once model routing (Story 6.x) is implemented
-          model: 'unknown',
+          model: selectedModel || selectModel('refine', availableModels),
           task: 'refine',
           promptLengthChars: refineLengthChars,
           responseLengthChars: refineResult.length,
@@ -361,6 +366,7 @@ export function useGenerationEngine({
         applyResult = await callLLM({
           mode: 'streaming',
           messages: applyMessages,
+          task: 'refine',
           onChunk: partial => {
             setStreamingContent(partial)
           },
@@ -370,8 +376,7 @@ export function useGenerationEngine({
         throw err
       } finally {
         logLLMCall({
-          // TODO(epic-6): replace 'unknown' with actual model once model routing (Story 6.x) is implemented
-          model: 'unknown',
+          model: selectedModel || selectModel('refine', availableModels),
           task: 'apply-suggestion',
           promptLengthChars: applyLengthChars,
           responseLengthChars: applyResult.length,

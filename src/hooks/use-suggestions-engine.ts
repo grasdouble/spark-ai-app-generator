@@ -19,6 +19,8 @@ import type { Generation, Suggestion, CallLLMOptions } from '@/types'
 import { buildSuggestionPrompt } from '@/lib/prompt-builders'
 import { parseSuggestions } from '@/lib/response-parser'
 import { logLLMCall, measureLLMCall } from '@/lib/observability'
+import { selectModel } from '@/lib/model-router'
+import type { ModelEntry } from '@/lib/model-router'
 
 // ── Rate-limit cooldown ────────────────────────────────────────────────────────
 // Fixed pre-emptive pause between the main generation call and the suggestion
@@ -35,9 +37,11 @@ const FALLBACK_SUGGESTIONS: Suggestion[] = [
 
 export interface UseSuggestionsEngineOptions {
   callLLM: (options: CallLLMOptions) => Promise<string>
+  availableModels?: ModelEntry[]
+  selectedModel?: string
 }
 
-export function useSuggestionsEngine({ callLLM }: UseSuggestionsEngineOptions) {
+export function useSuggestionsEngine({ callLLM, availableModels = [], selectedModel = '' }: UseSuggestionsEngineOptions) {
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
   const [isLoadingSuggestions, setIsLoadingSuggestions] = useState(false)
 
@@ -67,14 +71,14 @@ export function useSuggestionsEngine({ callLLM }: UseSuggestionsEngineOptions) {
         suggestResult = await callLLM({
           mode: 'json',
           messages: suggestMessages,
+          task: 'suggest',
         })
       } catch (err) {
         suggestError = err instanceof Error ? err.message : String(err)
         throw err
       } finally {
         logLLMCall({
-          // TODO(epic-6): replace 'unknown' with actual model once model routing (Story 6.x) is implemented
-          model: 'unknown',
+          model: selectedModel || selectModel('suggest', availableModels),
           task: 'suggest',
           promptLengthChars: suggestLengthChars,
           responseLengthChars: suggestResult.length,

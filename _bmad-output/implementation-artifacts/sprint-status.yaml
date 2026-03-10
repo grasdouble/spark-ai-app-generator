@@ -103,10 +103,10 @@ development_status:
   # Priority: Optional | FRs: FR4, FR16 | Depends on: EP-01, EP-05
   # ⚠️ Do not start until EP-01 through EP-05 are all done
   # ─────────────────────────────────────────────────────────────────────────────
-  epic-6: backlog
-  6-1-create-model-router-ts-service: backlog
-  6-2-define-default-model-routing-table: backlog
-  6-3-wire-model-router-to-callllm-calls: backlog
+  epic-6: in-progress
+  6-1-create-model-router-ts-service: review
+  6-2-define-default-model-routing-table: review
+  6-3-wire-model-router-to-callllm-calls: review
   epic-6-retrospective: optional
 
   # ─────────────────────────────────────────────────────────────────────────────

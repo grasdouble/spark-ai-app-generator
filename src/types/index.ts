@@ -41,8 +41,11 @@ export interface RefinementOutput {
 // mode: 'json'      → non-streamed, sets response_format when model supports it
 // mode: 'streaming' → SSE stream, calls onChunk with each accumulated delta
 // mode: 'text'      → non-streamed, plain text response (no special format)
+// task: optional hint for model routing (Story 6.3) — inline union mirrors TaskType
+//       from model-router.ts to avoid cross-module import cycles.
 export interface CallLLMOptions {
   mode: 'text' | 'json' | 'streaming'
   messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>
   onChunk?: (partial: string) => void
+  task?: 'generate' | 'refine' | 'review' | 'suggest'
 }

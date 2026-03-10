@@ -22,6 +22,7 @@ import { GenerationHistory } from '@/components/GenerationHistory'
 import { LivePreview } from '@/components/LivePreview'
 import { exportAsZip } from '@/lib/export'
 import { computeBackoffMs } from '@/lib/retry'
+import { selectModel } from '@/lib/model-router'
 
 // ── Persistence boundary ─────────────────────────────────────────────────────
 // Builder tool state (history, session): useLocalStorage from '@/hooks/use-local-storage'
@@ -210,10 +211,16 @@ export default function App() {
     mode,
     messages,
     onChunk,
+    task,
   }: CallLLMOptions): Promise<string> => {
+    // Resolution order (Story 6.3):
+    // 1. selectedModel === 'custom' → use customModelId (explicit user override)
+    // 2. selectedModel is set       → use selectedModel (user UI selection wins)
+    // 3. task is provided           → use selectModel(task, models) as router fallback
+    // 4. empty string               → throw (no model available)
     const resolvedId = selectedModel === 'custom'
       ? customModelId.trim()
-      : selectedModel
+      : selectedModel || (task ? selectModel(task, models) : '')
     if (!resolvedId) throw new Error('Please select a model')
     const modelDef = models.find(m => m.id === resolvedId)
     const useStream = mode === 'streaming'
@@ -297,13 +304,19 @@ export default function App() {
   // ── useSuggestionsEngine hook (Story 2.6) ───────────────────────────────────
   // Encapsulates suggestion generation with 3s cooldown + parseSuggestions (Story 2.7).
   // callLLM is passed here because it depends on user.pat + selectedModel + models.
-  const { suggestions, setSuggestions, generateSuggestions } = useSuggestionsEngine({ callLLM })
+  // availableModels + selectedModel passed for model routing observability (Story 6.3).
+  const { suggestions, setSuggestions, generateSuggestions } = useSuggestionsEngine({
+    callLLM,
+    availableModels: models,
+    selectedModel,
+  })
 
   // ── useGenerationEngine hook (Story 2.5) ────────────────────────────────────
   // Extracts all LLM orchestration logic from App.tsx.
   // callLLM stays here (needs user.pat + selectedModel + models state).
   // templateFiles provided by useTemplateFiles() (Story 2.6).
   // onGenerationSaved persists to localStorage and handles post-generation UI.
+  // availableModels + selectedModel passed for model routing observability (Story 6.3).
   const {
     generate,
     refine,
@@ -316,6 +329,8 @@ export default function App() {
     callLLM,
     templateFiles,
     templateManifest,
+    availableModels: models,
+    selectedModel,
     onGenerationSaved: (generation: Generation) => {
       setGenerations(prev => [generation, ...(prev || [])])
       // Select the first file of each new generation so the code viewer is populated
