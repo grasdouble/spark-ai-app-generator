@@ -126,9 +126,7 @@ async function compileBundle(
       logLimit: 0,
       format: 'iife',
       globalName: '__sparkApp__',
-      jsx: 'transform',
-      jsxFactory: 'React.createElement',
-      jsxFragment: 'React.Fragment',
+      jsx: 'automatic',
       target: 'es2020',
       resolveExtensions: ['.tsx', '.ts', '.jsx', '.js', '.css', '.json'],
       define: { 'process.env.NODE_ENV': '"development"' },
@@ -229,13 +227,17 @@ declare global { interface Window { __sparkModules__?: Record<string, unknown> }
 const SPARK_MODULES: Record<string, unknown> = {
   // Core
   'react':                        React,
-  'react/jsx-runtime':            React,
+  'react/jsx-runtime':            { jsx: React.createElement, jsxs: React.createElement, Fragment: React.Fragment },
+  'react/jsx-dev-runtime':        { jsxDEV: React.createElement, Fragment: React.Fragment },
   'react-dom':                    { createRoot: () => ({ render: () => {} }) },
   'react-dom/client':             { createRoot: () => ({ render: () => {} }) },
   'sonner':                       { toast, Toaster: UISonner.Toaster },
   '@phosphor-icons/react':        AllIcons,
   // Utilities
   '@/lib/utils':                  { cn, clsx: cn },
+  // @github/spark/hooks — the canonical import the LLM is instructed to use
+  '@github/spark/hooks':          { useKV },
+  '@github/spark':                { useKV },
   '@/hooks/useKV':                { useKV },
   '@/hooks/use-kv':               { useKV },
   '@/lib/useKV':                  { useKV },
@@ -356,7 +358,9 @@ export function LivePreview({ files }: LivePreviewProps) {
       // Pattern: `type Foo =  field: Type;` (two+ spaces before first prop, no `{`)
       // Only matches when the content looks like an object property (identifier + colon),
       // NOT union types, primitives, or other non-object type aliases.
+      // ⚠️ FRAGILE: regex on `type X = ` — set FIXERS.malformedTypes = false to disable.
       const fixMalformedTypes = (code: string): string => {
+        if (!FIXERS.malformedTypes) return code
         // Step 1: insert the missing opening `{` — only when the first "property"
         // starts with an identifier immediately followed by `?:` or `:` (object member),
         // and NOT when it starts with `"`, `'`, a digit, or `(` (union/primitive/tuple).
@@ -375,21 +379,58 @@ export function LivePreview({ files }: LivePreviewProps) {
       //   `// Utilities\nfunction getPriorityBadge(...)`
       // When this happens the opening `{` is swallowed by the comment, creating an
       // unmatched `}` later that breaks esbuild's brace counting.
-      const fixMergedComments = (code: string): string =>
-        code.replace(
-          // A `//` comment line that contains an embedded keyword starting a new declaration.
-          // Group 1: everything up to (not including) the embedded keyword.
-          // Group 2: the keyword + the rest of the declaration.
+      // ✅ SAFE: pattern is non-ambiguous.
+      const fixMergedComments = (code: string): string => {
+        if (!FIXERS.mergedComments) return code
+        return code.replace(
           /^(\/\/[^\n]*?)((?:export\s+)?(?:async\s+)?(?:function|const|let|var|class|interface|type|return|if|for|while|switch)\s+\w)/gm,
           '$1\n$2'
         )
+      }
+
+      // Fix LLM-generated `//` comments split mid-sentence by a spurious `\n`.
+      // When a LLM encodes a long comment inside a JSON string it sometimes inserts
+      // a literal newline mid-line, e.g.:
+      //   `// Minimum WCAG contrast \nfor web is:` (JSON-decoded)
+      // After JSON.parse the `\n` becomes a real line break, leaving `for web is:`
+      // as a bare statement — which is a syntax error (`for` without `(`).
+      // Fix: if a `//` comment line is immediately followed by a line that does NOT
+      // start with a recognised TypeScript statement opener, rejoin the two lines.
+      // ✅ SAFE: the pattern (comment line + bare fragment) is non-ambiguous.
+      const fixBrokenLineComments = (code: string): string => {
+        if (!FIXERS.brokenLineComments) return code
+        // Whitelist: a line is a valid TS opener if it starts with one of these.
+        // Anything else following a `//` line is treated as a broken continuation.
+        const VALID_OPENER =
+          /^(\/\/|\/\*|\*|import |export |const |let |var |function |class |type |interface |async |return |if \(|else|switch |case |for \(|while \(|try|catch|finally|throw |new |await |yield |@|\{|\}|\(|\)|\[|<|\.|\d|'|"|`|!|=|\+|-|\?|:|\s*$)/
+        const lines = code.split('\n')
+        const out: string[] = []
+        for (const line of lines) {
+          const prev = out[out.length - 1]
+          const prevTrimmed = prev?.trimStart() ?? ''
+          const currTrimmed = line.trimStart()
+          if (
+            prev !== undefined &&
+            prevTrimmed.startsWith('//') &&
+            currTrimmed !== '' &&
+            !VALID_OPENER.test(currTrimmed)
+          ) {
+            // Continuation fragment — rejoin with a space
+            out[out.length - 1] = prev.trimEnd() + ' ' + currTrimmed
+          } else {
+            out.push(line)
+          }
+        }
+        return out.join('\n')
+      }
 
       // Fix JSX opening tags where the LLM forgot the space between the component
       // name and the first attribute, e.g.:
       //   <BadgeclassName={...}  →  <Badge className={...}
-      //   <BadgeName={...}       →  <Badge Name={...}
       //   <ButtononClick={...}   →  <Button onClick={...}
+      // ⚠️ FRAGILE: relies on a hardcoded prop list — set FIXERS.mergedJSXProps = false to disable.
       const fixMergedJSXProps = (code: string): string => {
+        if (!FIXERS.mergedJSXProps) return code
         // Pass 1 – prop starts with a lowercase letter (known common props).
         // Uses a lazy quantifier so it splits at the *last* plausible boundary.
         const knownProps = [
@@ -404,7 +445,6 @@ export function LivePreview({ files }: LivePreviewProps) {
           '$1 $2'
         )
         // Pass 2 – prop starts with an uppercase letter (e.g. <BadgeName={).
-        // Splits at the last PascalCase word boundary before `=` or `{`.
         result = result.replace(/<([A-Z][a-z]+)([A-Z][a-zA-Z]*)(?=[={])/g, '<$1 $2')
         return result
       }
@@ -412,109 +452,38 @@ export function LivePreview({ files }: LivePreviewProps) {
       // Fix LLM-generated array destructuring where `const [` was written as `const`
       // (both the space and `[` dropped), e.g.:
       //   `consttodos, setTodos] =`  →  `const [todos, setTodos] =`
-      // Detectable because the line still has `xxx] =` (the closing bracket is present).
-      const fixMergedDestructuring = (code: string): string =>
-        code.replace(
+      // ✅ SAFE: pattern is non-ambiguous.
+      const fixMergedDestructuring = (code: string): string => {
+        if (!FIXERS.mergedDestructuring) return code
+        return code.replace(
           /\bconst([a-z_$]\w*)(,\s*\w+\]\s*=)/g,
           'const [$1$2'
         )
+      }
 
       // Fix LLM-generated generic function calls where `>(` + the opening `"` were
       // dropped between the generic type and the first string argument, e.g.:
       //   `useKV<Todo[]todos"`  →  `useKV<Todo[]>("todos"`
-      // The guard `(\w)<` ensures we only match generic calls (preceded by a word char),
-      // not JSX opening tags (which start with `<` after whitespace / punctuation).
-      const fixMergedGenericCall = (code: string): string =>
-        code.replace(
+      // ⚠️ FRAGILE: regex may misfire on unusual generics — set FIXERS.mergedGenericCall = false to disable.
+      const fixMergedGenericCall = (code: string): string => {
+        if (!FIXERS.mergedGenericCall) return code
+        return code.replace(
           /(\w)<([A-Z]\w*(?:\[\])?)([a-z_$]\w*)(")/g,
           '$1<$2>("$3$4'
         )
+      }
 
       // Fix LLM-generated lines where a string argument was not closed and a
       // comment was merged into it, e.g.:
       //   `useState<string>("All  // Dialog state`
       //   → `useState<string>("All");  // Dialog state`
-      // Guard: `[^"\n]*?` ensures the content has no closing `"` before the `//`.
-      const fixStringMergedWithComment = (code: string): string =>
-        code.replace(
+      // ⚠️ FRAGILE: heuristic on double-space before `//` — set FIXERS.stringMergedWithComment = false to disable.
+      const fixStringMergedWithComment = (code: string): string => {
+        if (!FIXERS.stringMergedWithComment) return code
+        return code.replace(
           /\("([^"\n]*?)\s{2,}(\/\/[^\n]*)$/gm,
           '("$1");  $2'
         )
-
-      // Fix LLM-generated code where the comparison operator (`=== `) was dropped
-      // between an identifier and a string literal, e.g.:
-      //   `filterPriority "All"`  →  `filterPriority === "All"`
-      // In valid JS/TS an identifier immediately followed by a string literal is
-      // *always* a syntax error — there is no legitimate case for it.
-      // JS keywords that are validly followed by a string (return, import, from,
-      // throw, case …) are explicitly excluded.
-      const fixMissingComparisonOperator = (code: string): string => {
-        const keywords = new Set([
-          'return','import','export','from','throw','typeof','instanceof',
-          'void','delete','new','await','yield','case','in','of','extends',
-        ])
-        return code.replace(
-          /\b([a-zA-Z_$]\w*)\s+(["'])/g,
-          (match, ident, quote) => keywords.has(ident) ? match : `${ident} === ${quote}`,
-        )
-      }
-
-      // Fix LLM code where a `[` or `(` opened on one line (e.g. array default
-      // value in a hook call) was never closed, causing a later `const`/`let`/`var`
-      // at the same statement level to appear inside the unclosed expression.
-      //
-      // Heuristic: a bracket opened on a line with indentation I needs closing if a
-      // `const`/`let`/`var` appears at indentation ≤ I — meaning we've returned to
-      // the same or outer scope without having closed the bracket.
-      //
-      // This is more robust than tracking brace-depth because LLM code often has
-      // mismatched `{`/`}` elsewhere in the file (e.g. in utility functions), which
-      // would throw off any depth counter.
-      //
-      // The `.filter((todo) => {` callback case is safe: the `(` is opened at
-      // indent N, while `const` inside the callback body is at indent N+2 (or more),
-      // so `e.indent (N) >= currentIndent (N+2)` is false → no spurious closer.
-      const fixUnclosedBracketsBeforeStatement = (code: string): string => {
-        const lines = code.split('\n')
-        const out: string[] = []
-        // Each entry: bracket type + indentation of the line where it was opened.
-        const stack: Array<{ b: '(' | '['; indent: number }> = []
-
-        for (const line of lines) {
-          const trimmed = line.trimStart()
-          const currentIndent = line.length - trimmed.length
-
-          // Candidates: brackets whose opening line sits at the same or outer indent.
-          const candidates = stack.filter(e => e.indent >= currentIndent)
-          if (candidates.length > 0 && /^(?:const|let|var|function|class)\b/.test(trimmed)) {
-            const closers = [...candidates].reverse().map(e => e.b === '(' ? ')' : ']').join('') + ';'
-            out.push((line.match(/^(\s*)/)?.[1] ?? '') + closers)
-            const closeSet = new Set(candidates)
-            stack.splice(0, stack.length, ...stack.filter(e => !closeSet.has(e)))
-          }
-
-          // Scan the line for bracket changes, honoring strings and line comments
-          let inStr = false, strCh = '', escaped = false
-          for (let i = 0; i < line.length; i++) {
-            const c = line[i]
-            if (escaped)           { escaped = false; continue }
-            if (inStr) {
-              if (c === '\\')      { escaped = true; continue }
-              if (c === strCh)       inStr = false
-            } else if (c === '"' || c === "'" || c === '`') {
-              inStr = true; strCh = c
-            } else if (c === '/' && line[i + 1] === '/') {
-              break // rest of line is a comment
-            } else if (c === '(' || c === '[') {
-              stack.push({ b: c as '(' | '[', indent: currentIndent })
-            } else if (c === ')' || c === ']') {
-              if (stack.length > 0) stack.pop()
-            }
-          }
-
-          out.push(line)
-        }
-        return out.join('\n')
       }
 
       // Remove stray `);` lines that appear immediately after an arrow-function
@@ -522,16 +491,17 @@ export function LivePreview({ files }: LivePreviewProps) {
       //   `todos.filter((todo) => {`
       //   `);`                        ← LLM emitted the outer close too early
       //   `  const matchesCategory…`  ← actual body follows
-      // `);` right after `=> {` is never valid — the body hasn't been written yet.
-      const fixPrematureCallbackClose = (code: string): string =>
-        code.replace(/(=>[ \t]*\{)\n([ \t]*\);\n)/g, '$1\n')
+      // ✅ SAFE: `);` right after `=> {` is never valid — the body hasn't been written yet.
+      const fixPrematureCallbackClose = (code: string): string => {
+        if (!FIXERS.prematureCallbackClose) return code
+        return code.replace(/(=>[ \t]*\{)\n([ \t]*\);\n)/g, '$1\n')
+      }
 
       // Fix LLM-generated import statements where the space and/or opening quote
-      // between `from` and the module path were dropped, e.g.:
-      //   `import React from"react"`    → `import React from "react"`   (missing space)
-      //   `import React fromreact"`     → `import React from "react"`   (missing space + opening quote)
-      //   `import React from'react'`    → `import React from 'react'`   (same, single-quote)
+      // between `from` and the module path were dropped.
+      // ✅ SAFE: all four cases are non-ambiguous.
       const fixMergedImports = (code: string): string => {
+        if (!FIXERS.mergedImports) return code
         // Case 1: `from"` or `from'` — only the space is missing.
         let result = code.replace(/\bfrom(["'])/g, 'from $1')
         // Case 2: `frommodule"` — both the space and the opening quote are missing.
@@ -539,8 +509,7 @@ export function LivePreview({ files }: LivePreviewProps) {
           /\bfrom([a-zA-Z@][a-zA-Z0-9/_\-.@]*)(["'])/g,
           (_, mod, q) => `from ${q}${mod}${q}`,
         )
-        // Case 3: `import Foo }` — missing opening `{` in named import, e.g.:
-        //   `import Input } from '...'`  →  `import { Input } from '...'`
+        // Case 3: `import Foo }` — missing opening `{` in named import.
         result = result.replace(
           /^(import\s+)([A-Za-z_$][\w$,\s]*})/gm,
           (_, prefix, body) => {
@@ -555,16 +524,39 @@ export function LivePreview({ files }: LivePreviewProps) {
         return result
       }
 
-      // Syntax-only fixers — imports are NOT stripped; esbuild resolves them via SPARK_MODULES.
-      const applyFixes = (code: string) =>
-        fixMergedJSXProps(
-          fixMergedGenericCall(
-            fixMergedDestructuring(
-              fixUnclosedBracketsBeforeStatement(
-                fixPrematureCallbackClose(
-                  fixMissingComparisonOperator(
-                    fixStringMergedWithComment(
-                      fixMalformedTypes(fixMergedComments(fixMergedImports(code))))))))))
+      // ── Preprocessor feature flags ─────────────────────────────────────────
+      // SAFE fixers: always active (non-ambiguous patterns, no false-positive risk)
+      // FRAGILE fixers: can be individually disabled below if they cause regressions
+      //   Set to `false` to disable a specific fixer while keeping all others active.
+      const FIXERS = {
+        // ✅ SAFE — always on
+        mergedImports:           true,  // `from"react"` → `from "react"`, missing `{`, empty imports
+        mergedComments:          true,  // `// Foofunction bar()` → split comment from declaration
+        brokenLineComments:      true,  // `// comment\nfragment` → rejoin spurious mid-comment newline
+        mergedDestructuring:     true,  // `consttodos, setTodos] =` → `const [todos, setTodos] =`
+        prematureCallbackClose:  true,  // removes stray `);` immediately after `=> {`
+        // ⚠️ FRAGILE — disable if they cause regressions
+        malformedTypes:          true,  // `type Foo =  field: Type` → adds missing `{`
+        mergedJSXProps:          true,  // `<ButtonclassName=` → `<Button className=`
+        mergedGenericCall:       true,  // `useKV<Todo[]todos"` → `useKV<Todo[]>("todos"`
+        stringMergedWithComment: true,  // `useState("All  // state` → closes the string
+      }
+
+      // Syntax-only fixers applied in order (safe first, fragile last).
+      // ❌ REMOVED: fixMissingComparisonOperator — too risky, broke `value as 'Type'` patterns
+      // ❌ REMOVED: fixUnclosedBracketsBeforeStatement — heuristic too aggressive, caused false positives
+      const applyFixes = (code: string) => [
+        fixMergedImports,           // ✅ safe
+        fixMergedComments,          // ✅ safe
+        fixBrokenLineComments,      // ✅ safe
+        fixMalformedTypes,          // ⚠️ fragile
+        fixStringMergedWithComment, // ⚠️ fragile
+        fixPrematureCallbackClose,  // ✅ safe
+        fixMergedDestructuring,     // ✅ safe
+        fixMergedGenericCall,       // ⚠️ fragile
+        fixMergedJSXProps,          // ⚠️ fragile
+      ].reduce((c, fix) => fix(c), code)
+
       // If auto-fix is disabled, pass code through unchanged.
       const preprocess = (code: string) => preprocessEnabled ? applyFixes(code) : code
 

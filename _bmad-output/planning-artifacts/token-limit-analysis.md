@@ -1,10 +1,10 @@
 # Token Limit — Analyse et pistes d'amélioration
 
-Date: 2026-03-10
+Date: 2026-03-10 (corrigé)
 
 ## Contexte
 
-Le modèle `gpt-4.1` (et les autres modèles GitHub Models actuellement disponibles) a une limite de **8 000 tokens** par requête. L'erreur retournée par l'API est :
+Le modèle `gpt-4.1` (et les autres modèles GitHub Models en free tier) a une limite de **8 000 tokens in** par requête. L'erreur retournée par l'API est :
 
 ```json
 {
@@ -15,6 +15,8 @@ Le modèle `gpt-4.1` (et les autres modèles GitHub Models actuellement disponib
   }
 }
 ```
+
+> **Note** : Le free tier GitHub Models impose 8 000 tokens in pour tous les modèles (Low et High tier), quelle que soit leur fenêtre de contexte native. Les grandes fenêtres (128k, 32k) ne sont disponibles qu'en paid usage / Copilot Enterprise.
 
 ---
 
@@ -41,86 +43,96 @@ Les deux options se complètent : D évite le premier échec, C rattrape les cas
 
 ---
 
-## Le vrai problème de fond
+## Mesures réelles du contexte envoyé (2026-03-10, corrigé)
 
-### Mesures réelles (2026-03-10)
+> **Correction** : l'analyse initiale mesurait à tort `src/App.tsx` du builder (782 lignes / 33k chars).
+> Le fichier envoyé au LLM est `public/spark-template-main-70614e8/src/App.tsx` — le template de départ,
+> qui ne fait que **4 lignes / 61 bytes** (shell vide, le LLM le remplace entièrement).
 
-| Élément | Chars | Tokens estimés |
-|---------|-------|----------------|
-| System prompt (CODEGEN_RULES + JSX_RULES + PERSISTENCE_RULES + OUTPUT_FORMAT_RULES) | ~4 706 | ~1 177 |
-| `src/App.tsx` | 33 498 | **8 375** |
-| `src/index.css` | 2 557 | 640 |
-| **Total contexte `standard`/`full`** | **~40 761** | **~10 192** |
-| **Limite modèle** | — | **8 000** |
+### Fichiers envoyés selon le contextLevel
 
-**`src/App.tsx` seul dépasse la limite du modèle.**
+| contextLevel | Fichiers inclus | Bytes | Tokens estimés |
+|---|---|---|---|
+| `minimal` | (aucun) | 0 | 0 |
+| `standard` | `src/App.tsx` + `src/index.css` | ~96 | ~24 |
+| `full` | tous sauf `src/components/ui/` | ~28 604 | **~7 151** |
 
-### Ce que ça signifie en pratique
+### Détail `full` — fichiers les plus lourds
 
-Avec C+D en place, le chemin réel pour `generate` et `refine` est :
+| Fichier | Bytes | Tokens estimés |
+|---|---|---|
+| `src/styles/theme.css` | 10 422 | ~2 605 |
+| `src/main.css` | 5 198 | ~1 299 |
+| `tailwind.config.js` | 4 341 | ~1 085 |
+| `package.json` | 3 393 | ~848 |
+| `src/ErrorFallback.tsx` | 1 577 | ~394 |
+| autres | ~3 673 | ~918 |
+| **TOTAL** | **28 604** | **~7 151** |
 
+### Budget token complet pour une requête `generate` (contextLevel `full`)
+
+| Élément | Tokens estimés |
+|---|---|
+| System prompt (CODEGEN_RULES + JSX_RULES + PERSISTENCE_RULES + OUTPUT_FORMAT_RULES) | ~1 177 |
+| Contexte `full` (template files hors ui/) | ~7 151 |
+| User prompt (description courte) | ~50–200 |
+| **TOTAL** | **~8 378–8 528** |
+| **Limite free tier** | **8 000** |
+
+### Conclusion
+
+Le contexte `full` dépasse légèrement la limite de 8 000 tokens, **principalement à cause des CSS de thème** (`theme.css` + `main.css` = ~3 900 tokens). Le contexte `standard` est quasi-vide (~24 tokens) car le template `App.tsx` est un shell vide.
+
+Avec C+D en place, le chemin réel pour `generate` est :
 ```
-D estime 10 192 tokens → dépasse 80% de 8 000 (6 400)
-→ D essaie 'standard'... mais standard = system + App.tsx + index.css = 10 192 tokens aussi ❌
-→ D passe directement à 'minimal' : system + user prompt = ~1 300 tokens ✅
+D estime ~8 400+ tokens → dépasse 80% de 8 000 (6 400)
+→ essaie 'standard' : system + App.tsx vide + index.css vide = ~1 200 tokens ✅
 ```
 
-Résultat : **`refine` et `generate` tournent presque toujours en mode `minimal`** (aucun fichier de contexte envoyé), ce qui dégrade la qualité des générations.
+→ **`generate` tourne en mode `standard` dans la plupart des cas** — ce qui est acceptable car le template `App.tsx` est quasi-vide (le LLM le remplace entièrement de toute façon).
 
 ---
 
 ## Options A et B — Analyse d'abandon
 
-Ces deux options avaient été envisagées mais sont **inutiles** dans le contexte actuel.
-
 ### Option A — Compresser le system prompt
-Compresser `CODEGEN_RULES` + `JSX_RULES` gagnerait ~500 tokens sur 10 192 — **< 5% de gain**, insuffisant pour passer sous la limite. Et ça dégraderait la qualité de génération (les règles verboseuses ❌/✅ sont là pour des raisons de qualité LLM).
+~1 177 tokens → gagnerait ~500 tokens max. Insuffisant pour permettre `full` context sous 8 000 tokens. Dégraderait la qualité de génération (les règles ❌/✅ sont nécessaires).
 
 **Décision : abandonner.**
 
 ### Option B — Réduire les fichiers de contexte envoyés
-C'est exactement ce que font déjà les niveaux `standard` et `minimal` dans C+D. **Déjà implémenté.**
+C'est exactement ce que font déjà `standard` et `minimal` dans C+D. **Déjà implémenté.**
 
 **Décision : abandonner (doublon).**
 
 ---
 
-## Vraies solutions à envisager
+## Vraies améliorations à envisager
 
-### Solution 1 — Utiliser un modèle avec une fenêtre de contexte plus large
+### Amélioration 1 — Exclure les CSS de thème du contexte `full`
 
-Le routeur de modèles (`src/lib/model-router.ts`) pourrait cibler un modèle capable de gérer 32k+ tokens pour les tâches `generate` et `refine`.
+`src/styles/theme.css` (2 605 tokens) et `src/main.css` (1 299 tokens) sont des fichiers CSS structurels que le LLM **ne doit pas modifier**. Les inclure dans le contexte est inutile et consomme ~3 900 tokens.
 
-Exemples de modèles GitHub Models avec fenêtres larges :
-- `Mistral-large` — contexte étendu
-- `gpt-4o` — 128k tokens
-- `Meta-Llama-3.1-70B-Instruct` — 128k tokens
+**Action** : dans `template-loader.ts`, déplacer `src/styles/theme.css` et `src/main.css` vers une liste `CONTEXT_EXCLUDED_FILES` (chargés pour l'exécution mais pas injectés dans le prompt).
 
-**Impact** : zéro dégradation de qualité, solution propre. Nécessite de mettre à jour `MODEL_TOKEN_LIMITS` dans `token-estimator.ts` et potentiellement le `DEFAULT_ROUTING_TABLE` dans `model-router.ts`.
+**Impact** : contexte `full` passerait de ~7 151 à ~3 248 tokens → bien en dessous de 8 000 même avec le system prompt. **Quick win, peu de risque.**
 
-### Solution 2 — Envoyer seulement les parties pertinentes de App.tsx
+### Amélioration 2 — Utiliser un modèle avec fenêtre large (paid tier)
 
-Plutôt que d'envoyer `App.tsx` en entier (8 375 tokens), extraire uniquement les sections pertinentes pour la demande de refinement (ex: le composant ciblé, les hooks concernés).
+En paid usage, `gpt-4o` offre 128k tokens. Pour les utilisateurs Copilot Enterprise, configurer les `tokenLimit` en conséquence dans `public/model-configs.json`.
 
-**Approche possible** :
-- Parser `App.tsx` en sections (imports, state, handlers, JSX)
-- N'envoyer que les sections que le LLM devra modifier
-- Reconstruire le fichier complet après en mergant les changements
+**Impact** : aucun changement de code, juste une mise à jour de config. À faire au moment du passage en production.
 
-**Impact** : complexité élevée, mais permettrait des refinements précis même sur de grands fichiers.
+### Amélioration 3 — Extraction de sections pertinentes pour `refine`
 
-### Solution 3 — Scinder App.tsx en composants plus petits
+Une fois que l'utilisateur a une app générée (App.tsx peut faire des centaines de lignes), envoyer tout le fichier pour un petit refinement est sous-optimal. On pourrait n'envoyer que les sections pertinentes.
 
-`App.tsx` fait 782 lignes / 33k chars parce qu'il contient toute la logique UI. Le découper en composants (`<PromptForm>`, `<ModelSelector>`, `<GenerationView>`, etc.) réduirait la taille de chaque fichier envoyé en contexte.
-
-**Impact** : refactoring structurel, améliore aussi la maintenabilité générale du code. À traiter comme un epic à part entière.
+**Impact** : complexité élevée, à envisager seulement si les améliorations 1+2 ne suffisent pas.
 
 ---
 
 ## Recommandation
 
-Traiter dans cet ordre :
-
-1. **Solution 1** (modèle à grande fenêtre) — quick win, peu de code, impact immédiat
-2. **Solution 3** (découpage App.tsx) — gain structurel durable, traiter comme epic
-3. **Solution 2** (extraction de sections) — complexe, à envisager seulement si 1+3 ne suffisent pas
+1. **Amélioration 1** (exclure theme.css / main.css du contexte LLM) — quick win immédiat, zéro risque
+2. **Amélioration 2** (paid tier config) — au moment du déploiement production
+3. **Amélioration 3** (extraction de sections) — si besoin futur

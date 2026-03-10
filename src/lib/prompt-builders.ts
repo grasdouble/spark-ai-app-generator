@@ -46,18 +46,18 @@ export function selectContextLevel(task: 'generate' | 'refine' | 'suggest' | str
  * Filters a files array based on the requested context level.
  *   minimal  → empty array (no file contents sent)
  *   standard → App.tsx + index.css only
- *   full     → all files except src/components/ui/ (shadcn/ui are never modified)
+ *   full     → all files except src/components/ui/ and files with llmContext: false
  */
 export function selectContextFiles(
   level: ContextLevel,
-  files: Array<{ path: string; content: string; language: string }>,
+  files: Array<{ path: string; content: string; language: string; llmContext?: boolean }>,
 ): Array<{ path: string; content: string; language: string }> {
   if (level === 'minimal') return []
   if (level === 'standard') {
     return files.filter(f => f.path === 'src/App.tsx' || f.path === 'src/index.css')
   }
-  // full: all custom files, excluding pre-built shadcn/ui components
-  return files.filter(f => !f.path.startsWith('src/components/ui/'))
+  // full: all custom files, excluding pre-built shadcn/ui components and LLM-context-excluded files
+  return files.filter(f => !f.path.startsWith('src/components/ui/') && f.llmContext !== false)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -151,6 +151,19 @@ export const CODEGEN_RULES = [
   `THE PATTERN (e<Type>) IS INVALID AND CAUSES SYNTAX ERRORS!`,
   `ALWAYS USE (e: React.EventType<HTMLElement>) WITH A COLON!`,
   ``,
+  `⚠️ CRITICAL: TYPESCRIPT TYPE CAST SYNTAX ⚠️`,
+  ``,
+  `Type casts use \`as\` followed DIRECTLY by a TYPE — NEVER by an operator like === or ==:`,
+  `  ❌ WRONG: e.target.value as === 'Low' | 'Medium' | 'High'   (as followed by === is INVALID)`,
+  `  ❌ WRONG: e.target.value as == 'Low'                        (as followed by == is INVALID)`,
+  `  ❌ WRONG: (value as === SomeType)                           (as === does not exist in TS)`,
+  ``,
+  `  ✅ CORRECT: e.target.value as 'Low' | 'Medium' | 'High'    (as followed by a type literal)`,
+  `  ✅ CORRECT: value as string                                  (as followed by a base type)`,
+  `  ✅ CORRECT: value as SomeType                               (as followed by a type name)`,
+  ``,
+  `The TypeScript \`as\` keyword is for TYPE CASTS only. NEVER combine \`as\` with === or ==.`,
+  ``,
   `⚠️ CRITICAL: IMPORT SYNTAX ⚠️`,
   ``,
   `IMPORT statements MUST have correct brace syntax:`,
@@ -243,6 +256,24 @@ Return ONLY a valid JSON object with this exact structure:
   ]
 }
 Do NOT wrap in markdown code fences. Return raw JSON only. Add additional file entries only for custom components if needed.
+
+⚠️ JSON ESCAPING — CRITICAL ⚠️
+All backslashes in string values MUST be double-escaped for valid JSON.
+  ❌ WRONG: "content": "const re = /\s+/g"       (bare \s is invalid JSON)
+  ❌ WRONG: "content": "const re = /\d+/"         (bare \d is invalid JSON)
+  ❌ WRONG: "content": "path = C:\Users\foo"       (bare \U \f are invalid JSON)
+  ✅ CORRECT: "content": "const re = /\\s+/g"     (double-escaped)
+  ✅ CORRECT: "content": "const re = /\\d+/"      (double-escaped)
+  ✅ CORRECT: "content": "path = C:\\\\Users\\\\foo" (double-escaped)
+Only these are valid single-backslash JSON escapes: \\" \\n \\r \\t \\\\ \\/ \\b \\f \\uXXXX
+
+⚠️ DOUBLE QUOTES IN CODE — CRITICAL ⚠️
+Any double quote " that appears inside a string value MUST be escaped as \\"
+  ❌ WRONG: "content": "const msg = "hello""    (unescaped " breaks JSON)
+  ❌ WRONG: "content": "type X = { a: "foo" }"  (unescaped " breaks JSON)
+  ✅ CORRECT: "content": "const msg = \\"hello\\""
+  ✅ CORRECT: "content": "type X = { a: \\"foo\\" }"
+Use single quotes ' in your TypeScript/JSX code wherever possible to avoid this issue.
 `.trim()
 
 // ─────────────────────────────────────────────────────────────────────────────

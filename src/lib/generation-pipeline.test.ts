@@ -478,7 +478,7 @@ describe('runGenerationPipeline()', () => {
 
     expect(result.intent).toBe('refine')
     expect(callLLM).toHaveBeenCalledOnce()
-    expect(callLLM).toHaveBeenCalledWith(expect.objectContaining({ mode: 'streaming' }))
+    expect(callLLM).toHaveBeenCalledWith(expect.objectContaining({ mode: 'json' }))
   })
 
   it("classifies prompt with 'suggest' keyword and hasCurrentGeneration=true as 'suggest', uses mode:json", async () => {

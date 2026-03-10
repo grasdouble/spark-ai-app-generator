@@ -4,6 +4,8 @@ export interface TemplateFile {
   path: string
   content: string
   language: string
+  /** When false, this file should not be injected into LLM prompts (saves tokens). Defaults to true. */
+  llmContext?: boolean
 }
 
 export interface TemplateManifest {
@@ -14,6 +16,16 @@ export interface TemplateManifest {
 }
 
 const TEMPLATE_BASE = '/spark-template-main-70614e8'
+
+/**
+ * Files excluded from LLM context injection to save tokens.
+ * These are structural/theme files that the LLM should never modify.
+ * They are still loaded for runtime use but NOT sent in prompts.
+ */
+const LLM_CONTEXT_EXCLUDED_PATHS = new Set([
+  'src/styles/theme.css', // ~2 600 tokens — structural CSS, LLM must not modify
+  'src/main.css',         // ~1 300 tokens — structural CSS, LLM must not modify
+])
 
 const TEMPLATE_FILES = [
   // App entry points
@@ -118,6 +130,11 @@ export function loadTemplateManifest(): TemplateManifest {
   }
 }
 
+/**
+ * Loads all template files from the Spark template directory.
+ * Files in LLM_CONTEXT_EXCLUDED_PATHS are loaded but flagged as
+ * `llmContext: false` so prompt builders can skip them.
+ */
 export async function loadTemplateFiles(): Promise<TemplateFile[]> {
   const files: TemplateFile[] = []
   
@@ -129,7 +146,8 @@ export async function loadTemplateFiles(): Promise<TemplateFile[]> {
         files.push({
           path: file.path,
           content,
-          language: file.language
+          language: file.language,
+          llmContext: !LLM_CONTEXT_EXCLUDED_PATHS.has(file.path),
         })
       }
     } catch (error) {

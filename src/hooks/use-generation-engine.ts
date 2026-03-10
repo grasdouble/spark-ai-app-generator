@@ -39,6 +39,27 @@ function isTokensLimitError(err: unknown): boolean {
   return err instanceof Error && err.message.includes('tokens_limit_reached')
 }
 
+/**
+ * Returns true when the error is a JSON parsing failure from the LLM response.
+ * Covers structurally broken JSON emitted by the model (missing quotes, bad escapes, etc.)
+ * AND malformed file items where the LLM truncated a key (e.g. `"path"` → `""`).
+ * These errors are transient — a fresh call to the same model often produces valid JSON.
+ */
+export function isJSONParseError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false
+  const msg = err.message
+  return (
+    msg.includes('not valid JSON') ||
+    msg.includes('Bad control character') ||
+    msg.includes('Bad escaped character') ||
+    msg.includes('Unexpected token') ||
+    msg.includes('Unexpected end of JSON') ||
+    msg.includes('Expected') || // e.g. "Expected ',' or '}' after property value"
+    msg.includes('is malformed') || // e.g. "files[0] is malformed — expected { path: string, content: string }"
+    msg.includes('LLM returned no files') // empty files array
+  )
+}
+
 /** Degradation order: full → standard → minimal */
 const CONTEXT_LEVEL_DEGRADATION: ContextLevel[] = ['full', 'standard', 'minimal']
 
@@ -71,7 +92,6 @@ export interface UseGenerationEngineReturn {
   refine: (refinement: string) => Promise<void>
   applySuggestion: (suggestion: Suggestion) => Promise<void>
   isGenerating: boolean
-  streamingContent: string
   currentGeneration: Generation | null
   setCurrentGeneration: React.Dispatch<React.SetStateAction<Generation | null>>
 }
@@ -89,7 +109,6 @@ export function useGenerationEngine({
   selectedConfigId = '',
 }: UseGenerationEngineOptions): UseGenerationEngineReturn {
   const [isGenerating, setIsGenerating] = useState(false)
-  const [streamingContent, setStreamingContent] = useState('')
   const [currentGeneration, setCurrentGeneration] = useState<Generation | null>(null)
 
   /**
@@ -122,7 +141,6 @@ export function useGenerationEngine({
     }
 
     setIsGenerating(true)
-    setStreamingContent('')
 
     try {
       // Story 5.3: delegate to runGenerationPipeline for intent classification + pipeline orchestration.
@@ -163,9 +181,6 @@ export function useGenerationEngine({
           result = await callLLM({
             ...options,
             task: 'generate',
-            onChunk: partial => {
-              setStreamingContent(partial)
-            },
           })
           if (!result || result.trim() === '') {
             throw new Error('Empty response from LLM')
@@ -192,6 +207,7 @@ export function useGenerationEngine({
       }
 
       // Option C retry loop: full → standard → minimal on tokens_limit_reached (safety net)
+      // JSON repair is now handled by repairJSON() inside runGenerationPipeline
       let pipelineResult: Awaited<ReturnType<typeof runGenerationPipeline>> | null = null
       while (true) {
         try {
@@ -200,6 +216,7 @@ export function useGenerationEngine({
               userPrompt: prompt,
               hasCurrentGeneration: currentGeneration !== null,
               currentFiles: templateFiles,
+              // jsonErrorHint supprimé — plus de retry aveugle JSON
             },
             {
               callLLM: pipelineCallLLM,
@@ -218,16 +235,13 @@ export function useGenerationEngine({
             }
             console.warn('[callLLM] tokens_limit_reached, retrying with contextLevel:', nextLevel)
             generateContextLevel = nextLevel
-            // continue retry loop with reduced context
           } else {
-            throw err
+            throw err  // plus de retry JSON ici — c'est géré dans le pipeline
           }
         }
       }
 
       const { files: mergedFiles, validation } = pipelineResult!
-
-      setStreamingContent('')
 
       // AC #3: log filesGenerated count post-parse
       logLLMCall({
@@ -336,7 +350,7 @@ export function useGenerationEngine({
       while (true) {
         const contextFiles = selectContextFiles(contextLevel, currentGeneration.files)
 
-        const refineMessages = [
+        const refineMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
             // outputFormat: 'none' — the refine user prompt already defines the JSON structure
             // ({ "changes": [...] }). Omitting OUTPUT_FORMAT_RULES avoids contradicting it.
             { role: 'system' as const, content: buildSystemPrompt({ templateManifest, outputFormat: 'none' }) },
@@ -350,19 +364,16 @@ export function useGenerationEngine({
               }),
             },
           ]
+
         refineLengthChars = refineMessages.reduce((sum, m) => sum + (m.content?.length ?? 0), 0)
 
-        setStreamingContent('')
         const stopRefine = measureLLMCall()
         let refineError: string | undefined
         try {
           refineResult = await callLLM({
-            mode: 'streaming',
+            mode: 'json',
             messages: refineMessages,
             task: 'refine',
-            onChunk: partial => {
-              setStreamingContent(partial)
-            },
           })
           logLLMCall({
             model: resolveModelId(modelConfigs, selectedConfigId, 'refine'),
@@ -372,6 +383,8 @@ export function useGenerationEngine({
             durationMs: stopRefine(),
             error: refineError,
           })
+          // Attempt JSON parse here so we can retry on failure
+          parseRefinementOutput(refineResult)
           break
         } catch (err) {
           refineError = err instanceof Error ? err.message : String(err)
@@ -392,11 +405,10 @@ export function useGenerationEngine({
             contextLevel = nextLevel
             // continue retry loop with reduced context
           } else {
-            throw err
+            throw err  // plus de retry JSON ici — c'est géré dans repairJSON
           }
         }
       }
-      setStreamingContent('')
 
       const parsedFiles = parseRefinementOutput(refineResult)
 
@@ -509,7 +521,7 @@ export function useGenerationEngine({
       while (true) {
         const contextFiles = selectContextFiles(contextLevel, currentGeneration.files)
 
-        const applyMessages = [
+        const applyMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
             // outputFormat: 'none' — the refine user prompt already defines the JSON structure
             // ({ "changes": [...] }). Omitting OUTPUT_FORMAT_RULES avoids contradicting it.
             { role: 'system' as const, content: buildSystemPrompt({ templateManifest, outputFormat: 'none' }) },
@@ -523,19 +535,16 @@ export function useGenerationEngine({
               }),
             },
           ]
+
         applyLengthChars = applyMessages.reduce((sum, m) => sum + (m.content?.length ?? 0), 0)
 
-        setStreamingContent('')
         const stopApply = measureLLMCall()
         let applyError: string | undefined
         try {
           applyResult = await callLLM({
-            mode: 'streaming',
+            mode: 'json',
             messages: applyMessages,
             task: 'refine',
-            onChunk: partial => {
-              setStreamingContent(partial)
-            },
           })
           logLLMCall({
             model: resolveModelId(modelConfigs, selectedConfigId, 'refine'),
@@ -545,6 +554,8 @@ export function useGenerationEngine({
             durationMs: stopApply(),
             error: applyError,
           })
+          // Attempt JSON parse here so we can retry on failure
+          parseRefinementOutput(applyResult)
           break
         } catch (err) {
           applyError = err instanceof Error ? err.message : String(err)
@@ -565,11 +576,10 @@ export function useGenerationEngine({
             contextLevel = nextLevel
             // continue retry loop with reduced context
           } else {
-            throw err
+            throw err  // plus de retry JSON ici — c'est géré dans repairJSON
           }
         }
       }
-      setStreamingContent('')
       const parsedFiles = parseRefinementOutput(applyResult)
 
       if (parsedFiles.length === 0) {
@@ -648,7 +658,6 @@ export function useGenerationEngine({
     refine,
     applySuggestion,
     isGenerating,
-    streamingContent,
     currentGeneration,
     setCurrentGeneration,
   }

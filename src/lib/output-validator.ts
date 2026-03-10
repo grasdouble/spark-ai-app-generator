@@ -114,8 +114,19 @@ function checkAllowedFiles(files: TemplateFile[]): {
   const warnings: string[] = []
 
   for (const file of files) {
-    if (isAllowedFile(file.path)) {
-      valid.push(file)
+    // Normalize paths emitted by the LLM with wrong prefixes:
+    //   "/src/App.tsx"  → "src/App.tsx"   (leading slash)
+    //   "/App.tsx"      → "src/App.tsx"   (leading slash + missing src/)
+    //   "App.tsx"       → "src/App.tsx"   (missing src/)
+    //   "index.css"     → "src/index.css" (missing src/)
+    let normalizedPath = file.path
+    if (normalizedPath.startsWith('/')) normalizedPath = normalizedPath.slice(1)
+    if (normalizedPath === 'App.tsx') normalizedPath = 'src/App.tsx'
+    if (normalizedPath === 'index.css') normalizedPath = 'src/index.css'
+    const normalizedFile = normalizedPath !== file.path ? { ...file, path: normalizedPath } : file
+
+    if (isAllowedFile(normalizedFile.path)) {
+      valid.push(normalizedFile)
     } else {
       warnings.push(`File ${file.path} is not in allowed output files — skipped`)
     }

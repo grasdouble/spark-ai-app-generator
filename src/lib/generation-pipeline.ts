@@ -23,6 +23,7 @@ import {
 } from '@/lib/prompt-builders'
 import { parseGenerationOutput, parseRefinementOutput } from '@/lib/response-parser'
 import { validateOutput } from '@/lib/output-validator'
+import { repairJSON } from './json-repairer'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -37,6 +38,12 @@ export interface PipelineInput {
   hasCurrentGeneration: boolean
   currentFiles?: TemplateFile[]
   refinementInput?: string
+  /**
+   * When set, a JSON-error correction turn is appended to the messages array.
+   * Used on JSON-parse-error retries to hint the LLM about its previous mistake.
+   * Format: the error message from the failed JSON.parse (e.g. "Expected ':' after property name...").
+   */
+  jsonErrorHint?: string
 }
 
 /** External dependencies injected into runGenerationPipeline (for testability). */
@@ -94,6 +101,12 @@ export function classifyIntent(
 /**
  * Builds the messages array for the LLM call based on intent and pipeline input.
  * Delegates to prompt-builders.ts.
+ *
+ * When input.jsonErrorHint is set (JSON-parse-error retry), two extra turns are
+ * appended after the user message:
+ *   assistant: "[invalid JSON was returned]"
+ *   user:      "Your previous response was not valid JSON. Error: <hint>. ..."
+ * This tells the LLM exactly what went wrong without sending back the broken payload.
  */
 export function buildPrompt(
   intent: PipelineIntent,
@@ -103,10 +116,12 @@ export function buildPrompt(
 ): Array<{ role: 'system' | 'user' | 'assistant'; content: string }> {
   const systemPrompt = buildSystemPrompt({ templateManifest })
 
+  let messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>
+
   if (intent === 'new') {
     const contextLevel = contextLevelOverride ?? selectContextLevel('generate')
     const contextFiles = selectContextFiles(contextLevel, input.currentFiles ?? [])
-    return [
+    messages = [
       { role: 'system', content: systemPrompt },
       {
         role: 'user',
@@ -117,11 +132,9 @@ export function buildPrompt(
         }),
       },
     ]
-  }
-
-  if (intent === 'suggest') {
+  } else if (intent === 'suggest') {
     const fileList = (input.currentFiles ?? []).map(f => f.path)
-    return [
+    messages = [
       // No system prompt for suggestions — the suggestion prompt defines its own output format
       // (consistent with useSuggestionsEngine which also sends no system prompt for suggest calls)
       {
@@ -132,23 +145,44 @@ export function buildPrompt(
         }),
       },
     ]
+  } else {
+    // intent === 'refine'
+    const contextLevel = contextLevelOverride ?? selectContextLevel('refine')
+    const contextFiles = selectContextFiles(contextLevel, input.currentFiles ?? [])
+    messages = [
+      { role: 'system' as const, content: buildSystemPrompt({ templateManifest, outputFormat: 'none' }) },
+      {
+        role: 'user',
+        content: buildRefinePrompt({
+          originalPrompt: input.userPrompt,
+          refinement: input.refinementInput ?? input.userPrompt,
+          currentFiles: contextFiles,
+          contextLevel,
+        }),
+      },
+    ]
   }
 
-  // intent === 'refine'
-  const contextLevel = contextLevelOverride ?? selectContextLevel('refine')
-  const contextFiles = selectContextFiles(contextLevel, input.currentFiles ?? [])
-  return [
-    { role: 'system' as const, content: buildSystemPrompt({ templateManifest, outputFormat: 'none' }) },
-    {
-      role: 'user',
-      content: buildRefinePrompt({
-        originalPrompt: input.userPrompt,
-        refinement: input.refinementInput ?? input.userPrompt,
-        currentFiles: contextFiles,
-        contextLevel,
-      }),
-    },
-  ]
+  // Append JSON-error correction turns if this is a retry
+  if (input.jsonErrorHint) {
+    messages.push(
+      { role: 'assistant', content: '[Your previous response contained invalid JSON and could not be parsed.]' },
+      {
+        role: 'user',
+        content: [
+          `Your previous response was not valid JSON. Error: ${input.jsonErrorHint}`,
+          ``,
+          `Please regenerate your response as a STRICTLY valid JSON object. Key rules:`,
+          `- ALL double quotes inside string values must be escaped as \\"`,
+          `- ALL backslashes in string values must be doubled: \\ → \\\\`,
+          `- Newlines inside string values must be \\n (not literal line breaks)`,
+          `- The JSON must be raw — no markdown fences, no prose before/after`,
+        ].join('\n'),
+      },
+    )
+  }
+
+  return messages
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -248,11 +282,37 @@ export async function runGenerationPipeline(
 ): Promise<PipelineResult> {
   const intent = classifyIntent(input.userPrompt, input.hasCurrentGeneration)
   const messages = buildPrompt(intent, input, deps.templateManifest, deps.contextLevel)
-  const raw = await deps.callLLM({ messages, mode: intent === 'suggest' ? 'json' : 'streaming' })
-  const parsedFiles = parseOutput(raw, intent)
+  const rawResponse = await deps.callLLM({ messages, mode: 'json', task: intent === 'new' ? 'generate' : intent as 'refine' | 'suggest' })
+
+  // Attempt JSON repair before parsing
+  let rawForParse = rawResponse
+  try {
+    const { repaired, strategy } = await repairJSON(rawResponse, async (repairPrompt) => {
+      return deps.callLLM({
+        messages: [{ role: 'user', content: repairPrompt }],
+        mode: 'json',
+        task: 'generate', // repair is always a mini generate call
+      })
+    })
+    if (strategy !== 'none') {
+      console.info(`[json-repairer] repaired via strategy: ${strategy}`)
+    }
+    rawForParse = repaired
+  } catch (repairErr) {
+    // If repair fails, let parseOutput throw with a meaningful error
+    console.warn('[json-repairer] all repair strategies failed:', (repairErr as Error).message)
+  }
+
+  const parsedFiles = parseOutput(rawForParse, intent)
   const validation = validateOutput(parsedFiles)
   const repairedFiles = repairIfNeeded(validation.filteredFiles, validation)
   const mergedFiles = mergeTemplate(deps.templateFiles, repairedFiles)
+
+  // DEBUG — à retirer une fois le bug "template affiché au lieu du code LLM" résolu
+  console.debug('[pipeline] templateFiles paths:', deps.templateFiles.map(f => f.path))
+  console.debug('[pipeline] parsedFiles paths:', parsedFiles.map(f => f.path))
+  console.debug('[pipeline] repairedFiles paths:', repairedFiles.map(f => f.path))
+  console.debug('[pipeline] mergedFiles App.tsx (first 200):', mergedFiles.find(f => f.path === 'src/App.tsx')?.content.slice(0, 200))
 
   try {
     await compilePreview(mergedFiles, deps.onPreviewReady)

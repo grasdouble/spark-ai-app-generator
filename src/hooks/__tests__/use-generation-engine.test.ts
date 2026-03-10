@@ -25,6 +25,7 @@ import { buildSystemPrompt, buildGeneratePrompt, buildRefinePrompt } from '@/lib
 import { parseGenerationOutput, parseRefinementOutput } from '@/lib/response-parser'
 import { validateOutput } from '@/lib/output-validator'
 import { logLLMCall, measureLLMCall } from '@/lib/observability'
+import { isJSONParseError } from '@/hooks/use-generation-engine'
 
 // ── Mock sonner ────────────────────────────────────────────────────────────────
 vi.mock('sonner', () => ({
@@ -114,12 +115,11 @@ async function simulateGenerate(
   onGenerationSaved: OnGenerationSavedFn,
 ): Promise<Generation> {
   const result = await callLLM({
-    mode: 'streaming',
+    mode: 'json',
     messages: [
       { role: 'system', content: buildSystemPrompt({}) },
       { role: 'user', content: buildGeneratePrompt({ userRequest: prompt }) },
     ],
-    onChunk: () => {},
   })
 
   const generatedFiles = parseGenerationOutput(result)
@@ -159,7 +159,7 @@ async function simulateRefine(
   onGenerationSaved: OnGenerationSavedFn,
 ): Promise<Generation> {
   const result = await callLLM({
-    mode: 'streaming',
+    mode: 'json',
     messages: [
       { role: 'system', content: buildSystemPrompt({}) },
       {
@@ -171,7 +171,6 @@ async function simulateRefine(
         }),
       },
     ],
-    onChunk: () => {},
   })
 
   const parsedFiles = parseRefinementOutput(result)
@@ -213,14 +212,14 @@ describe('useGenerationEngine — generate logic', () => {
     onGenerationSaved = mockSavedFn()
   })
 
-  it('calls callLLM with mode=streaming for generation', async () => {
+  it('calls callLLM with mode=json for generation', async () => {
     const callLLM = mockCallLLM(VALID_GENERATION_RESPONSE)
 
     await simulateGenerate('A todo list app', callLLM, [TEMPLATE_FILE], onGenerationSaved)
 
     expect((callLLM as unknown as { mock: { calls: [CallLLMOptions][] } }).mock.calls).toHaveLength(1)
     const callArgs = (callLLM as unknown as { mock: { calls: [CallLLMOptions][] } }).mock.calls[0][0]
-    expect(callArgs.mode).toBe('streaming')
+    expect(callArgs.mode).toBe('json')
   })
 
   it('calls callLLM with system message as first message', async () => {
@@ -243,13 +242,13 @@ describe('useGenerationEngine — generate logic', () => {
     expect(callArgs.messages[1].content).toContain('A budget tracker')
   })
 
-  it('provides onChunk callback for streaming mode', async () => {
+  it('does not provide onChunk callback (json mode, no streaming)', async () => {
     const callLLM = mockCallLLM(VALID_GENERATION_RESPONSE)
 
     await simulateGenerate('A notes app', callLLM, [TEMPLATE_FILE], onGenerationSaved)
 
     const callArgs = (callLLM as unknown as { mock: { calls: [CallLLMOptions][] } }).mock.calls[0][0]
-    expect(typeof callArgs.onChunk).toBe('function')
+    expect(callArgs.onChunk).toBeUndefined()
   })
 
   it('on success: onGenerationSaved is called with the generation', async () => {
@@ -325,13 +324,13 @@ describe('useGenerationEngine — refine logic', () => {
     onGenerationSaved = mockSavedFn()
   })
 
-  it('calls callLLM with mode=streaming for refinement', async () => {
+  it('calls callLLM with mode=json for refinement', async () => {
     const callLLM = mockCallLLM(VALID_REFINEMENT_RESPONSE)
 
     await simulateRefine('Add dark mode', BASE_GENERATION, callLLM, onGenerationSaved)
 
     const callArgs = (callLLM as unknown as { mock: { calls: [CallLLMOptions][] } }).mock.calls[0][0]
-    expect(callArgs.mode).toBe('streaming')
+    expect(callArgs.mode).toBe('json')
   })
 
   it('calls callLLM with user message containing the refinement text', async () => {
@@ -656,7 +655,7 @@ async function simulateGenerateWithObservability(
   let errorMsg: string | undefined
 
   try {
-    result = await callLLMFn({ mode: 'streaming', messages, task: 'generate', onChunk: () => {} })
+    result = await callLLMFn({ mode: 'json', messages, task: 'generate' })
   } catch (err) {
     errorMsg = err instanceof Error ? err.message : String(err)
     throw err
@@ -808,7 +807,7 @@ describe('Story 6.3 — task field wiring in callLLM calls', () => {
 
     // Use a typed simulation for refine
     const opts: CallLLMOptions = {
-      mode: 'streaming',
+      mode: 'json',
       messages: [{ role: 'user', content: 'make it dark' }],
       task: 'refine',
     }
@@ -896,7 +895,7 @@ async function simulateRefineWithRetry(
   for (const level of levels) {
     try {
       const result = await callLLMFn({
-        mode: 'streaming',
+        mode: 'json',
         messages: [
           { role: 'system' as const, content: buildSystemPrompt({}) },
           {
@@ -1097,5 +1096,55 @@ describe('tokens_limit_reached — generate pipeline contextLevel option in Pipe
     // We verify this by passing deps without contextLevel and confirming no runtime error
     // on the import itself (TypeScript structural check is the real gate here)
     expect(typeof runGenerationPipeline).toBe('function')
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// isJSONParseError — detection of structurally broken LLM JSON responses
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('isJSONParseError — detection', () => {
+  it('detects "not valid JSON" message (from parseGenerationOutput)', () => {
+    expect(isJSONParseError(new Error('LLM response is not valid JSON: Bad control character in string literal in JSON at position 12'))).toBe(true)
+  })
+
+  it('detects "Bad control character" message (V8 JSON.parse, control chars in string)', () => {
+    expect(isJSONParseError(new Error('Bad control character in string literal in JSON at position 42'))).toBe(true)
+  })
+
+  it('detects "Bad escaped character" message (V8 JSON.parse, bad escape sequences)', () => {
+    expect(isJSONParseError(new Error('Bad escaped character in JSON at position 17'))).toBe(true)
+  })
+
+  it('detects "Unexpected token" message (V8 JSON.parse, unquoted values like path:src/App.ts)', () => {
+    expect(isJSONParseError(new Error('Unexpected token \'s\', ..."path":src/App.ts" is not valid JSON'))).toBe(true)
+  })
+
+  it('detects "Unexpected end of JSON" (truncated LLM response)', () => {
+    expect(isJSONParseError(new Error('Unexpected end of JSON input'))).toBe(true)
+  })
+
+  it('detects "Expected" message (missing comma/bracket)', () => {
+    expect(isJSONParseError(new Error("Expected ',' or '}' after property value in JSON at position 88"))).toBe(true)
+  })
+
+  it('does NOT match tokens_limit_reached error', () => {
+    expect(isJSONParseError(new Error('GitHub Models error 413: {"error":{"code":"tokens_limit_reached"}}'))).toBe(false)
+  })
+
+  it('does NOT match a generic network error', () => {
+    expect(isJSONParseError(new Error('Failed to fetch'))).toBe(false)
+  })
+
+  it('does NOT match a non-Error object', () => {
+    expect(isJSONParseError({ message: 'not valid JSON' })).toBe(false)
+  })
+
+  it('does NOT match null', () => {
+    expect(isJSONParseError(null)).toBe(false)
+  })
+
+  it('does NOT match undefined', () => {
+    expect(isJSONParseError(undefined)).toBe(false)
   })
 })

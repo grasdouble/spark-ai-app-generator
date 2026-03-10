@@ -6,7 +6,6 @@ import { Textarea } from '@/components/ui/textarea'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
-import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal, DownloadSimple, Key, PaperPlaneTilt, Plus } from '@phosphor-icons/react'
 import { useLocalStorage } from '@/hooks/use-local-storage'
@@ -19,6 +18,7 @@ import { FileTree } from '@/components/FileTree'
 import { CodeViewer } from '@/components/CodeViewer'
 import { SuggestionCard } from '@/components/SuggestionCard'
 import { GenerationHistory } from '@/components/GenerationHistory'
+import { GenerationLoader } from '@/components/GenerationLoader'
 import { LivePreview } from '@/components/LivePreview'
 import { exportAsZip } from '@/lib/export'
 import { computeBackoffMs } from '@/lib/retry'
@@ -290,14 +290,11 @@ export default function App() {
   // Extracts all LLM orchestration logic from App.tsx.
   // callLLM stays here (needs user.pat + selectedModel + models state).
   // templateFiles provided by useTemplateFiles() (Story 2.6).
-  // onGenerationSaved persists to localStorage and handles post-generation UI.
-  // modelConfigs + selectedConfigId passed for model routing (Story 6.x).
   const {
     generate,
     refine,
     applySuggestion,
     isGenerating,
-    streamingContent,
     currentGeneration,
     setCurrentGeneration,
   } = useGenerationEngine({
@@ -561,18 +558,8 @@ export default function App() {
           </Button>
         </Card>
 
-        {isGenerating && streamingContent && (
-          <Card className="p-4 space-y-3">
-            <div className="flex items-center gap-2">
-              <div className="w-2 h-2 rounded-full bg-accent animate-pulse" />
-              <span className="text-sm text-muted-foreground">Generating your application...</span>
-              <Badge variant="secondary" className="text-xs ml-auto">
-                {streamingContent.length.toLocaleString()} chars
-              </Badge>
-            </div>
-            {/* File detection from streaming content removed: LLM now returns JSON,
-                not markdown headings, so this branch would never match (Story 1.2). */}
-          </Card>
+        {isGenerating && (
+          <GenerationLoader mode={currentGeneration ? 'refine' : 'generate'} />
         )}
 
         {currentGeneration && (
