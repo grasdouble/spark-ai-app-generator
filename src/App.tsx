@@ -638,8 +638,8 @@ export default function App() {
 
             <TabsContent value="code" className="mt-6">
               <Card className="overflow-hidden">
-                <div className="grid grid-cols-[300px,1fr] divide-x divide-border h-[700px]">
-                  <div className="bg-card/50 flex flex-col h-full">
+                <div className="flex divide-x divide-border h-[700px]">
+                  <div className="w-[300px] shrink-0 bg-card/50 flex flex-col h-full">
                     <div className="p-4 border-b border-border shrink-0">
                       <h3 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground flex items-center gap-2">
                         <Code size={16} weight="duotone" />
@@ -654,7 +654,7 @@ export default function App() {
                       />
                     </ScrollArea>
                   </div>
-                  <div className="overflow-hidden flex flex-col h-full">
+                  <div className="flex-1 min-w-0 overflow-hidden flex flex-col h-full">
                     {selectedFile ? (
                       <CodeViewer
                         file={currentGeneration.files.find(f => f.path === selectedFile)!}
