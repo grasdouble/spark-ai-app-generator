@@ -183,6 +183,22 @@ export const CODEGEN_RULES = [
 ].join('\n')
 
 /**
+ * Modern design guidelines injected into generation and refinement prompts.
+ * Encourages high-quality, polished UIs rather than bare-bones layouts.
+ */
+export const DESIGN_GUIDELINES = `
+DESIGN GUIDELINES — build beautiful, modern UIs:
+
+- Use a dark oklch color theme in index.css (dark background ~oklch(0.13), light foreground ~oklch(0.95))
+- Use Card components for panels, with rounded-xl corners and subtle shadows
+- Use shadcn/ui components exclusively — never plain <button> or <input> HTML elements
+- Typography hierarchy: bold large title, muted secondary text, consistent spacing (p-4/p-6, gap-3/gap-4)
+- Center content with max-w-lg or max-w-2xl mx-auto; use flex/grid for layout
+- Add hover: transitions on interactive elements (transition-colors)
+- Prefer accent colors for CTAs; ensure readable contrast using Tailwind semantic tokens
+`.trim()
+
+/**
  * JSX syntax and nesting rules — prevents the most common JSX parse errors.
  * Extracted from App.tsx generationPromptText / handleApplySuggestion prompt (×3).
  */
@@ -331,6 +347,8 @@ ${templateSection}
 
 ${PERSISTENCE_RULES}
 
+${DESIGN_GUIDELINES}
+
 ${CODEGEN_RULES}
 
 ${JSX_RULES}
@@ -370,8 +388,10 @@ export function buildGeneratePrompt({
 ${resolvedContext ? `CURRENT APP FILES:\n${resolvedContext}\n` : ''}
 YOUR TASK:
 1. Create a NEW src/App.tsx implementing the user's request
-2. Create a NEW src/index.css with appropriate theme colors (oklch format)
+2. Create a NEW src/index.css with a modern dark oklch color theme tailored to the app's purpose
 3. Optionally create additional component files in src/components/ (NOT ui/)
+
+REMINDER: Follow the DESIGN GUIDELINES from the system prompt. The app must look polished and modern — dark theme, rounded cards, shadcn/ui components, proper typography hierarchy.
 
 ${OUTPUT_FORMAT_RULES}`
 }
