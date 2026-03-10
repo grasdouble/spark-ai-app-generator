@@ -7,6 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/components/ui/resizable'
 import { Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal, DownloadSimple, Key, PaperPlaneTilt, Plus } from '@phosphor-icons/react'
 import { useLocalStorage } from '@/hooks/use-local-storage'
 import { useGenerationEngine } from '@/hooks/use-generation-engine'
@@ -638,35 +639,40 @@ export default function App() {
 
             <TabsContent value="code" className="mt-6">
               <Card className="overflow-hidden">
-                <div className="flex divide-x divide-border h-[700px]">
-                  <div className="w-[300px] shrink-0 bg-card/50 flex flex-col h-full">
-                    <div className="p-4 border-b border-border shrink-0">
-                      <h3 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground flex items-center gap-2">
-                        <Code size={16} weight="duotone" />
-                        Files
-                      </h3>
-                    </div>
-                    <ScrollArea className="flex-1">
-                      <FileTree
-                        files={currentGeneration.files}
-                        selectedFile={selectedFile}
-                        onSelectFile={setSelectedFile}
-                      />
-                    </ScrollArea>
-                  </div>
-                  <div className="flex-1 min-w-0 overflow-hidden flex flex-col h-full">
-                    {selectedFile ? (
-                      <CodeViewer
-                        file={currentGeneration.files.find(f => f.path === selectedFile)!}
-                        onSave={(newContent) => handleFileEdit(selectedFile, newContent)}
-                      />
-                    ) : (
-                      <div className="h-full flex items-center justify-center text-muted-foreground">
-                        Select a file to view its contents
+                <ResizablePanelGroup direction="horizontal" className="h-[700px]">
+                  <ResizablePanel defaultSize={25} minSize={15} maxSize={40}>
+                    <div className="bg-card/50 flex flex-col h-full">
+                      <div className="p-4 border-b border-border shrink-0">
+                        <h3 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground flex items-center gap-2">
+                          <Code size={16} weight="duotone" />
+                          Files
+                        </h3>
                       </div>
-                    )}
-                  </div>
-                </div>
+                      <ScrollArea className="flex-1">
+                        <FileTree
+                          files={currentGeneration.files}
+                          selectedFile={selectedFile}
+                          onSelectFile={setSelectedFile}
+                        />
+                      </ScrollArea>
+                    </div>
+                  </ResizablePanel>
+                  <ResizableHandle withHandle />
+                  <ResizablePanel defaultSize={75}>
+                    <div className="flex-1 min-w-0 overflow-hidden flex flex-col h-full">
+                      {selectedFile ? (
+                        <CodeViewer
+                          file={currentGeneration.files.find(f => f.path === selectedFile)!}
+                          onSave={(newContent) => handleFileEdit(selectedFile, newContent)}
+                        />
+                      ) : (
+                        <div className="h-full flex items-center justify-center text-muted-foreground">
+                          Select a file to view its contents
+                        </div>
+                      )}
+                    </div>
+                  </ResizablePanel>
+                </ResizablePanelGroup>
               </Card>
             </TabsContent>
 
