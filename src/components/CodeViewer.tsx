@@ -52,7 +52,7 @@ export function CodeViewer({ file, onSave }: CodeViewerProps) {
   }
 
   return (
-    <div className="h-full flex flex-col">
+    <div className="h-full flex flex-col font-mono">
       <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-card/50">
         <div className="flex items-center gap-2 min-w-0">
           <code className="text-sm font-medium truncate">{file.path}</code>
@@ -106,16 +106,16 @@ export function CodeViewer({ file, onSave }: CodeViewerProps) {
           spellCheck={false}
         />
       ) : (
-        <div className="flex-1 min-h-0 overflow-auto">
-          <div className="flex min-w-max">
-            <div className="sticky left-0 shrink-0 py-4 pl-4 pr-3 select-none text-muted-foreground/50 text-sm leading-relaxed text-right border-r border-border/50 bg-card z-10">
+        <div className="flex-1 min-h-0 overflow-auto bg-background">
+          <div className="flex min-w-max min-h-full">
+            <div className="sticky left-0 shrink-0 py-4 pl-4 pr-3 select-none text-muted-foreground/50 text-sm leading-relaxed text-right border-r border-border/50 bg-card/80 backdrop-blur-sm z-10 font-mono">
               {Array.from({ length: lineCount }, (_, i) => (
                 <div key={i + 1}>{i + 1}</div>
               ))}
             </div>
-            <pre className="flex-1 p-4 text-sm leading-relaxed">
+            <pre className="flex-1 p-4 text-sm leading-relaxed overflow-visible">
               <code
-                className={`language-${file.language}`}
+                className={`language-${file.language} block`}
                 dangerouslySetInnerHTML={{ __html: highlightedCode }}
               />
             </pre>
