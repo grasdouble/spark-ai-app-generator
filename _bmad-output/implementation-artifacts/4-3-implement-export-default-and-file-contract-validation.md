@@ -1,6 +1,6 @@
 # Story 4.3: Implement export default check and file contract validation
 
-Status: ready-for-dev
+Status: review
 
 ## Story
 
@@ -18,30 +18,30 @@ so that the preview iframe never silently fails due to a missing export.
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: Implement `checkAppTsxContract(files: TemplateFile[]): string[]` (AC: #1, #2)
-  - [ ] Add to `src/lib/output-validator.ts` (internal helper)
-  - [ ] Find the file with `path === 'src/App.tsx'`
-  - [ ] If not found: add error `"App.tsx is missing from generated files — generation failed"`
-  - [ ] If found but content does not contain `export default `: add error `"App.tsx is missing export default — preview will not work"`
-  - [ ] Return `string[]` of errors
-- [ ] Task 2: Implement `checkForbiddenFiles(files: TemplateFile[]): string[]` (AC: #3)
-  - [ ] Add to `src/lib/output-validator.ts` (internal helper)
-  - [ ] For each file in `FORBIDDEN_OUTPUT_FILES` exact matches: if found in files, add warning `"Forbidden file '${path}' was returned by LLM — stripped"`
-  - [ ] Note: the actual stripping is done by `checkAllowedFiles()` from Story 4.2 — this check is just for specific, named forbidden files with targeted error messages
-- [ ] Task 3: Integrate both helpers into `validateOutput()` (AC: #1, #2, #3)
-  - [ ] Call `checkAppTsxContract(filteredFiles)` (after allowed-files filter from Story 4.2)
-  - [ ] Call `checkForbiddenFiles(files)` (on the original, unfiltered files)
-  - [ ] Add results to `errors` and `warnings` respectively
-- [ ] Task 4: Show toast errors in `useGenerationEngine` for App.tsx contract violations (AC: #4, #5)
-  - [ ] The existing wiring from Story 4.1 already shows toast errors — verify it still works
-  - [ ] The generation should be saved even if App.tsx is missing export default (user can see the error and the files)
-- [ ] Task 5: Write unit tests (AC: #1, #2, #3)
-  - [ ] Test: files with valid `export default function App()` → no error
-  - [ ] Test: files with `export default App` → no error
-  - [ ] Test: App.tsx missing `export default` → error added
-  - [ ] Test: App.tsx not present in files → error added
-  - [ ] Test: `src/main.tsx` in files → warning added (file is forbidden)
-  - [ ] Test: `vite.config.ts` in files → warning added (file is forbidden)
+- [x] Task 1: Implement `checkAppTsxContract(files: TemplateFile[]): string[]` (AC: #1, #2)
+  - [x] Add to `src/lib/output-validator.ts` (internal helper)
+  - [x] Find the file with `path === 'src/App.tsx'`
+  - [x] If not found: add error `"App.tsx is missing from generated files — generation failed"`
+  - [x] If found but content does not contain `export default `: add error `"App.tsx is missing export default — preview will not work"`
+  - [x] Return `string[]` of errors
+- [x] Task 2: Implement `checkForbiddenFiles(files: TemplateFile[]): string[]` (AC: #3)
+  - [x] Add to `src/lib/output-validator.ts` (internal helper)
+  - [x] For each file in `FORBIDDEN_OUTPUT_FILES` exact matches: if found in files, add warning `"Forbidden file '${path}' was returned by LLM — stripped"`
+  - [x] Note: the actual stripping is done by `checkAllowedFiles()` from Story 4.2 — this check is just for specific, named forbidden files with targeted error messages
+- [x] Task 3: Integrate both helpers into `validateOutput()` (AC: #1, #2, #3)
+  - [x] Call `checkAppTsxContract(filteredFiles)` (after allowed-files filter from Story 4.2)
+  - [x] Call `checkForbiddenFiles(files)` (on the original, unfiltered files)
+  - [x] Add results to `errors` and `warnings` respectively
+- [x] Task 4: Show toast errors in `useGenerationEngine` for App.tsx contract violations (AC: #4, #5)
+  - [x] The existing wiring from Story 4.1 already shows toast errors — verify it still works
+  - [x] The generation should be saved even if App.tsx is missing export default (user can see the error and the files)
+- [x] Task 5: Write unit tests (AC: #1, #2, #3)
+  - [x] Test: files with valid `export default function App()` → no error
+  - [x] Test: files with `export default App` → no error
+  - [x] Test: App.tsx missing `export default` → error added
+  - [x] Test: App.tsx not present in files → error added
+  - [x] Test: `src/main.tsx` in files → warning added (file is forbidden)
+  - [x] Test: `vite.config.ts` in files → warning added (file is forbidden)
 
 ## Dev Notes
 

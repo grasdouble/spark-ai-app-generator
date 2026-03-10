@@ -154,7 +154,7 @@ export async function reviewGeneratedFiles(
     console.log(`Starting review pass ${passNumber}/${maxPasses}`)
     
     let hadFixesThisPass = false
-    const reviewedFiles = []
+    const reviewedFiles: Array<{ path: string; content: string; language: string }> = []
 
     for (const file of currentFiles) {
       if (file.language === 'typescript' || file.language === 'tsx' || file.path.endsWith('.tsx') || file.path.endsWith('.ts')) {

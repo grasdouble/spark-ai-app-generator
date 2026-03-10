@@ -1,6 +1,6 @@
 # Story 4.1: Create output-validator.ts service
 
-Status: ready-for-dev
+Status: review
 
 ## Story
 
@@ -18,23 +18,23 @@ so that post-generation validation is centralized, fast, and LLM-free.
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: Create `src/lib/output-validator.ts` with the `ValidationResult` interface (AC: #2)
-  - [ ] Export `interface ValidationResult { valid: boolean; errors: string[]; warnings: string[] }`
-  - [ ] Export `function validateOutput(files: TemplateFile[]): ValidationResult`
-  - [ ] Import `TemplateFile` from `@/lib/template-loader`
-- [ ] Task 2: Implement the `validateOutput()` stub — passing all files without checks (AC: #1, #3, #4)
-  - [ ] Return `{ valid: true, errors: [], warnings: [] }` initially
-  - [ ] Import `ALLOWED_OUTPUT_FILES`, `FORBIDDEN_OUTPUT_FILES`, `ALLOWED_IMPORTS` from `./template-manifest`
-  - [ ] The stub will be expanded in Stories 4.2 and 4.3
-- [ ] Task 3: Wire `validateOutput()` into `useGenerationEngine` after parsing (AC: #5)
-  - [ ] After `parseGenerationOutput()` returns files, call `validateOutput(files)`
-  - [ ] If `result.errors.length > 0`: show a toast error for each error
-  - [ ] If `result.warnings.length > 0`: log warnings to console (non-blocking)
-  - [ ] Generation proceeds regardless (validation is advisory until Story 4.2/4.3 adds real checks)
-- [ ] Task 4: Write unit tests for the stub (AC: #1, #2, #3, #4)
-  - [ ] Test `validateOutput([])` returns `{ valid: true, errors: [], warnings: [] }`
-  - [ ] Test `validateOutput([{ path: 'src/App.tsx', content: '...', language: 'typescript' }])` returns valid
-  - [ ] Test the return shape matches `ValidationResult`
+- [x] Task 1: Create `src/lib/output-validator.ts` with the `ValidationResult` interface (AC: #2)
+  - [x] Export `interface ValidationResult { valid: boolean; errors: string[]; warnings: string[] }`
+  - [x] Export `function validateOutput(files: TemplateFile[]): ValidationResult`
+  - [x] Import `TemplateFile` from `@/lib/template-loader`
+- [x] Task 2: Implement the `validateOutput()` stub — passing all files without checks (AC: #1, #3, #4)
+  - [x] Return `{ valid: true, errors: [], warnings: [] }` initially
+  - [x] Import `ALLOWED_OUTPUT_FILES`, `FORBIDDEN_OUTPUT_FILES`, `ALLOWED_IMPORTS` from `./template-manifest`
+  - [x] The stub will be expanded in Stories 4.2 and 4.3
+- [x] Task 3: Wire `validateOutput()` into `useGenerationEngine` after parsing (AC: #5)
+  - [x] After `parseGenerationOutput()` returns files, call `validateOutput(files)`
+  - [x] If `result.errors.length > 0`: show a toast error for each error
+  - [x] If `result.warnings.length > 0`: log warnings to console (non-blocking)
+  - [x] Generation proceeds regardless (validation is advisory until Story 4.2/4.3 adds real checks)
+- [x] Task 4: Write unit tests for the stub (AC: #1, #2, #3, #4)
+  - [x] Test `validateOutput([])` returns `{ valid: true, errors: [], warnings: [] }`
+  - [x] Test `validateOutput([{ path: 'src/App.tsx', content: '...', language: 'typescript' }])` returns valid
+  - [x] Test the return shape matches `ValidationResult`
 
 ## Dev Notes
 

@@ -18,6 +18,7 @@ import type { TemplateFile, TemplateManifest } from '@/lib/template-loader'
 import { buildSystemPrompt, buildGeneratePrompt, buildRefinePrompt, selectContextLevel, selectContextFiles } from '@/lib/prompt-builders'
 import { parseGenerationOutput, parseRefinementOutput } from '@/lib/response-parser'
 import { reviewGeneratedFiles } from '@/lib/code-reviewer'
+import { validateOutput } from '@/lib/output-validator'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Public interfaces
@@ -116,8 +117,28 @@ export function useGenerationEngine({
 
       const generatedFiles = parseGenerationOutput(result)
 
-      // Code reviewer is disabled for initial generation — will be re-enabled in Story 4.4
-      const reviewedFiles = generatedFiles
+      // Story 4.1/4.2: post-generation validation (advisory — no LLM calls)
+      const validation = validateOutput(generatedFiles)
+      if (validation.errors.length > 0) {
+        validation.errors.forEach(err => toast.error(err))
+      }
+      if (validation.warnings.length > 0) {
+        validation.warnings.forEach(warn => {
+          console.warn('[output-validator]', warn)
+          toast.warning(warn)
+        })
+      }
+
+      // Story 4.4: run LLM code reviewer on filtered files before setting generation state
+      const reviewResult = await reviewGeneratedFiles(validation.filteredFiles, callLLMForReview, 3)
+      if (reviewResult.totalIssues > 0) {
+        toast.success(
+          `Fixed ${reviewResult.totalIssues} syntax issue(s) in ${reviewResult.fixedFiles.length} file(s)`,
+        )
+      }
+
+      // Story 4.2: use filteredFiles (files that passed the allowed-files gate)
+      const reviewedFiles = reviewResult.files
       const allFiles = templateFiles.map(templateFile => {
         const generatedFile = reviewedFiles.find((f: TemplateFile) => f.path === templateFile.path)
         return generatedFile || templateFile

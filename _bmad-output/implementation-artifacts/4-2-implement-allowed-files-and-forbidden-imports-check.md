@@ -1,6 +1,6 @@
 # Story 4.2: Implement allowed files check and forbidden imports check
 
-Status: ready-for-dev
+Status: review
 
 ## Story
 
@@ -18,37 +18,37 @@ so that the LLM cannot write forbidden files or import forbidden packages.
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: Implement `checkAllowedFiles(files: TemplateFile[]): { valid: TemplateFile[]; warnings: string[] }` (AC: #1, #4, #5)
-  - [ ] Add to `src/lib/output-validator.ts` (internal helper, not exported)
-  - [ ] For each file: check if `file.path === 'src/App.tsx'` or `file.path === 'src/index.css'` or `file.path.startsWith('src/components/') && !file.path.startsWith('src/components/ui/')`
-  - [ ] If not allowed: add to warnings array and exclude from valid files
-  - [ ] Return `{ valid: TemplateFile[], warnings: string[] }`
-- [ ] Task 2: Implement `checkForbiddenImports(files: TemplateFile[]): string[]` (AC: #2)
-  - [ ] Add to `src/lib/output-validator.ts` (internal helper)
-  - [ ] For each TypeScript/TSX file: scan content for `import` statements
-  - [ ] Extract the module specifier from each import
-  - [ ] Check if the module matches any of `ALLOWED_IMPORTS` (prefix match for paths like `@/components/ui/`)
-  - [ ] If NOT matching: add error `"Forbidden import '${module}' found in ${path}"`
-  - [ ] Return `string[]` of error messages
-- [ ] Task 3: Integrate helpers into `validateOutput()` (AC: #1, #2, #3, #4)
-  - [ ] Call `checkAllowedFiles()` first — update the files list
-  - [ ] Call `checkForbiddenImports()` on the valid files
-  - [ ] Populate `result.warnings` with file-filter warnings
-  - [ ] Populate `result.errors` with forbidden import errors
-  - [ ] Return the filtered `files` as a new property: extend `ValidationResult` to include `filteredFiles?: TemplateFile[]`
-- [ ] Task 4: Update `useGenerationEngine` to use `filteredFiles` from validation result (AC: #4)
-  - [ ] After `validateOutput()`, use `result.filteredFiles ?? parsedFiles` as the final file list
-  - [ ] Show toast warnings for each `result.warnings` entry
-  - [ ] Show toast errors for each `result.errors` entry
-- [ ] Task 5: Write comprehensive unit tests (AC: #1, #2, #3, #4, #5)
-  - [ ] Test file `src/main.tsx` → warning + excluded from output
-  - [ ] Test file `src/components/MyButton.tsx` → allowed (custom component)
-  - [ ] Test file `src/components/ui/button.tsx` → warning + excluded
-  - [ ] Test import `@phosphor-icons/react` → forbidden import error
-  - [ ] Test import `react` → allowed
-  - [ ] Test import `@/components/ui/button` → allowed
-  - [ ] Test import `@/lib/utils` → allowed
-  - [ ] Test import `lodash` → forbidden import error
+- [x] Task 1: Implement `checkAllowedFiles(files: TemplateFile[]): { valid: TemplateFile[]; warnings: string[] }` (AC: #1, #4, #5)
+  - [x] Add to `src/lib/output-validator.ts` (internal helper, not exported)
+  - [x] For each file: check if `file.path === 'src/App.tsx'` or `file.path === 'src/index.css'` or `file.path.startsWith('src/components/') && !file.path.startsWith('src/components/ui/')`
+  - [x] If not allowed: add to warnings array and exclude from valid files
+  - [x] Return `{ valid: TemplateFile[], warnings: string[] }`
+- [x] Task 2: Implement `checkForbiddenImports(files: TemplateFile[]): string[]` (AC: #2)
+  - [x] Add to `src/lib/output-validator.ts` (internal helper)
+  - [x] For each TypeScript/TSX file: scan content for `import` statements
+  - [x] Extract the module specifier from each import
+  - [x] Check if the module matches any of `ALLOWED_IMPORTS` (prefix match for paths like `@/components/ui/`)
+  - [x] If NOT matching: add error `"Forbidden import '${module}' found in ${path}"`
+  - [x] Return `string[]` of error messages
+- [x] Task 3: Integrate helpers into `validateOutput()` (AC: #1, #2, #3, #4)
+  - [x] Call `checkAllowedFiles()` first — update the files list
+  - [x] Call `checkForbiddenImports()` on the valid files
+  - [x] Populate `result.warnings` with file-filter warnings
+  - [x] Populate `result.errors` with forbidden import errors
+  - [x] Return the filtered `files` as a new property: extend `ValidationResult` to include `filteredFiles?: TemplateFile[]`
+- [x] Task 4: Update `useGenerationEngine` to use `filteredFiles` from validation result (AC: #4)
+  - [x] After `validateOutput()`, use `result.filteredFiles ?? parsedFiles` as the final file list
+  - [x] Show toast warnings for each `result.warnings` entry
+  - [x] Show toast errors for each `result.errors` entry
+- [x] Task 5: Write comprehensive unit tests (AC: #1, #2, #3, #4, #5)
+  - [x] Test file `src/main.tsx` → warning + excluded from output
+  - [x] Test file `src/components/MyButton.tsx` → allowed (custom component)
+  - [x] Test file `src/components/ui/button.tsx` → warning + excluded
+  - [x] Test import `@phosphor-icons/react` → forbidden import error
+  - [x] Test import `react` → allowed
+  - [x] Test import `@/components/ui/button` → allowed
+  - [x] Test import `@/lib/utils` → allowed
+  - [x] Test import `lodash` → forbidden import error
 
 ## Dev Notes
 

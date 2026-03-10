@@ -1,6 +1,6 @@
 # Story 4.4: Re-enable code reviewer for initial generation
 
-Status: ready-for-dev
+Status: review
 
 ## Story
 
@@ -18,29 +18,29 @@ so that syntax errors are caught and fixed before the preview is shown.
 
 ## Tasks / Subtasks
 
-- [ ] Task 1: Fix the TypeScript errors in `src/lib/code-reviewer.ts` (pre-existing bug — prerequisite) (AC: #5)
-  - [ ] Lines 275, 283, 288, 291: `Argument of type '{ content: string; path: string; language: string; }' is not assignable to parameter of type 'never'`
-  - [ ] Root cause: `reviewedFiles` is inferred as `never[]` because it's initialized with `[]` and TypeScript cannot infer the type without a type annotation
-  - [ ] Fix: change `const reviewedFiles = []` to `const reviewedFiles: Array<{ path: string; content: string; language: string }> = []`
-  - [ ] Verify: `npx tsc --noEmit` passes after the fix
-- [ ] Task 2: Update `reviewGeneratedFiles()` signature to use the new `callLLM` API (AC: #5)
-  - [ ] Current signature in `code-reviewer.ts` line 238: `callLLM: (prompt: string, large: boolean) => Promise<string>`
-  - [ ] New signature from Story 1.4: `callLLM(options: CallLLMOptions): Promise<string>` where `options` has `{ messages, mode, task?, model? }`
-  - [ ] Update the `reviewCodeWithLLM()` internal call at line 220 to use the new API
-  - [ ] Adapt the `callLLM` wrapper passed to `reviewGeneratedFiles()` in `useGenerationEngine`
-- [ ] Task 3: Re-enable `reviewGeneratedFiles()` in `useGenerationEngine` (AC: #1, #4)
-  - [ ] Remove the comment block that disables the review (App.tsx lines 572–583 or the equivalent in `useGenerationEngine`)
-  - [ ] Call `reviewGeneratedFiles(generatedFiles, callLLMWrapper, 3)` after `validateOutput()`
-  - [ ] Use the filtered files from `validateOutput().filteredFiles` as input to the reviewer
-  - [ ] Set `const reviewedFiles = reviewResult.files`
-- [ ] Task 4: Update toast logic (AC: #2, #3, #4)
-  - [ ] Remove the existing `toast.info('Reviewing generated code for errors...')` that was left when the review was commented out (App.tsx line 572)
-  - [ ] After review completes: if `reviewResult.totalIssues > 0`, show `toast.success(\`Fixed ${reviewResult.totalIssues} syntax issue(s) in ${reviewResult.fixedFiles.length} file(s)\`)`
-  - [ ] If `reviewResult.totalIssues === 0`: no toast (silent pass)
-  - [ ] The success toast `"Application generated successfully!"` still fires after the review
-- [ ] Task 5: Write integration test (AC: #1, #2, #3)
-  - [ ] Test: files with no issues → `reviewResult.totalIssues === 0`, no toast
-  - [ ] Test: files with `onClick={() = doSomething()}` → auto-fixed, `totalIssues === 1`
+- [x] Task 1: Fix the TypeScript errors in `src/lib/code-reviewer.ts` (pre-existing bug — prerequisite) (AC: #5)
+  - [x] Lines 275, 283, 288, 291: `Argument of type '{ content: string; path: string; language: string; }' is not assignable to parameter of type 'never'`
+  - [x] Root cause: `reviewedFiles` is inferred as `never[]` because it's initialized with `[]` and TypeScript cannot infer the type without a type annotation
+  - [x] Fix: change `const reviewedFiles = []` to `const reviewedFiles: Array<{ path: string; content: string; language: string }> = []`
+  - [x] Verify: `npx tsc --noEmit` passes after the fix
+- [x] Task 2: Update `reviewGeneratedFiles()` signature to use the new `callLLM` API (AC: #5)
+  - [x] Current signature in `code-reviewer.ts` line 238: `callLLM: (prompt: string, large: boolean) => Promise<string>`
+  - [x] New signature from Story 1.4: `callLLM(options: CallLLMOptions): Promise<string>` where `options` has `{ messages, mode, task?, model? }`
+  - [x] Update the `reviewCodeWithLLM()` internal call at line 220 to use the new API
+  - [x] Adapt the `callLLM` wrapper passed to `reviewGeneratedFiles()` in `useGenerationEngine`
+- [x] Task 3: Re-enable `reviewGeneratedFiles()` in `useGenerationEngine` (AC: #1, #4)
+  - [x] Remove the comment block that disables the review (App.tsx lines 572–583 or the equivalent in `useGenerationEngine`)
+  - [x] Call `reviewGeneratedFiles(generatedFiles, callLLMWrapper, 3)` after `validateOutput()`
+  - [x] Use the filtered files from `validateOutput().filteredFiles` as input to the reviewer
+  - [x] Set `const reviewedFiles = reviewResult.files`
+- [x] Task 4: Update toast logic (AC: #2, #3, #4)
+  - [x] Remove the existing `toast.info('Reviewing generated code for errors...')` that was left when the review was commented out (App.tsx line 572)
+  - [x] After review completes: if `reviewResult.totalIssues > 0`, show `toast.success(\`Fixed ${reviewResult.totalIssues} syntax issue(s) in ${reviewResult.fixedFiles.length} file(s)\`)`
+  - [x] If `reviewResult.totalIssues === 0`: no toast (silent pass)
+  - [x] The success toast `"Application generated successfully!"` still fires after the review
+- [x] Task 5: Write integration test (AC: #1, #2, #3)
+  - [x] Test: files with no issues → `reviewResult.totalIssues === 0`, no toast
+  - [x] Test: files with `onClick={() = doSomething()}` → auto-fixed, `totalIssues === 1`
 
 ## Dev Notes
 

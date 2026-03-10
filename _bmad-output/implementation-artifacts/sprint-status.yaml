@@ -81,10 +81,10 @@ development_status:
   # Priority: 4 (High) | FRs: FR7, FR13 | NFRs: NFR2
   # ─────────────────────────────────────────────────────────────────────────────
   epic-4: in-progress
-  4-1-create-output-validator-ts-service: ready-for-dev
-  4-2-implement-allowed-files-and-forbidden-imports-check: ready-for-dev
-  4-3-implement-export-default-and-file-contract-validation: ready-for-dev
-  4-4-re-enable-code-reviewer-for-initial-generation: ready-for-dev
+  4-1-create-output-validator-ts-service: review
+  4-2-implement-allowed-files-and-forbidden-imports-check: review
+  4-3-implement-export-default-and-file-contract-validation: review
+  4-4-re-enable-code-reviewer-for-initial-generation: review
   epic-4-retrospective: optional
 
   # ─────────────────────────────────────────────────────────────────────────────
