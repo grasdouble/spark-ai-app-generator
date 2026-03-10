@@ -19,32 +19,27 @@ Entry Points:
 - src/App.tsx — Main component (MUST have \`export default\`, MUST NOT mount itself)
 - src/index.css — Theme variables and custom styles (Tailwind base)
 
-Pre-installed UI Components (src/components/ui/):
-accordion, alert, alert-dialog, aspect-ratio, avatar, badge, breadcrumb, button,
-calendar, card, carousel, chart, checkbox, collapsible, command, context-menu,
-dialog, drawer, dropdown-menu, form, hover-card, input, input-otp, label,
-menubar, navigation-menu, pagination, popover, progress, radio-group, resizable,
-scroll-area, select, separator, sheet, sidebar, skeleton, slider, sonner, switch,
-table, tabs, textarea, toggle, toggle-group, tooltip
+UI Components — import from '@/components/ui/<name>' (exact exports shown):
+button: Button | card: Card,CardHeader,CardTitle,CardDescription,CardContent,CardFooter
+input: Input | textarea: Textarea | label: Label | checkbox: Checkbox | switch: Switch
+select: Select,SelectTrigger,SelectValue,SelectContent,SelectItem
+badge: Badge | separator: Separator | skeleton: Skeleton | progress: Progress | slider: Slider
+dialog: Dialog,DialogTrigger,DialogContent,DialogHeader,DialogFooter,DialogTitle,DialogDescription
+sheet: Sheet,SheetTrigger,SheetContent,SheetHeader,SheetFooter,SheetTitle,SheetDescription
+tabs: Tabs,TabsList,TabsTrigger,TabsContent | scroll-area: ScrollArea,ScrollBar
+table: Table,TableHeader,TableBody,TableHead,TableRow,TableCell
+dropdown-menu: DropdownMenu,DropdownMenuTrigger,DropdownMenuContent,DropdownMenuItem,DropdownMenuSeparator
+accordion: Accordion,AccordionItem,AccordionTrigger,AccordionContent
+tooltip: Tooltip,TooltipTrigger,TooltipContent,TooltipProvider | popover: Popover,PopoverTrigger,PopoverContent
+avatar: Avatar,AvatarImage,AvatarFallback | radio-group: RadioGroup,RadioGroupItem
+alert: Alert,AlertTitle,AlertDescription | sonner: Toaster (+ import toast from 'sonner')
+Also: alert-dialog,breadcrumb,calendar,carousel,chart,collapsible,command,context-menu,
+  drawer,form,hover-card,input-otp,menubar,navigation-menu,pagination,resizable,sidebar,toggle
 
-Available Utilities (src/lib/):
-utils.ts (cn helper), code-formatter.ts, export.ts, syntax-highlighter.ts
-
-Persistence:
-- useKV from '@github/spark/hooks' — for data in the generated app
-- NEVER use useLocalStorage in generated app code
-
-Allowed Imports:
-- react, sonner
-- @/components/ui/*
-- @/lib/utils
-- @/hooks/*
-- @github/spark/hooks
-
-Forbidden:
-- NO external CDN links
-- NO icon libraries (use emoji/Unicode only)
-- NO modifications to src/main.tsx, vite.config.ts, src/components/ui/*`
+Utilities: cn (from @/lib/utils), code-formatter, export, syntax-highlighter
+Persistence: useKV('@github/spark/hooks') | Never use useLocalStorage
+Allowed: react,sonner,@/components/ui/*,@/lib/utils,@/hooks/*,@github/spark/hooks
+Forbidden: no CDN, no icon libs (use emoji), no edits to src/main.tsx or src/components/ui/*`
 
 export const ALLOWED_IMPORTS: string[] = [
   'react',

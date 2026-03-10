@@ -135,56 +135,24 @@ export const PERSISTENCE_RULES = [
  * Extracted from App.tsx generationPromptText / handleApplySuggestion prompt (×3).
  */
 export const CODEGEN_RULES = [
-  `⚠️ CRITICAL: TYPESCRIPT EVENT HANDLER SYNTAX ⚠️`,
+  `TYPESCRIPT EVENT HANDLER SYNTAX — use COLON not angle brackets:`,
+  `  ❌ (e<HTMLInputElement>) => {}`,
+  `  ✅ (e: React.ChangeEvent<HTMLInputElement>) => {}`,
+  `  ✅ (e: React.MouseEvent<HTMLButtonElement>) => {}`,
+  `  ✅ (e: React.FormEvent<HTMLFormElement>) => {}`,
+  `  Pattern (e<Type>) is INVALID — always use (e: React.EventType<El>)`,
   ``,
-  `Event parameters MUST use COLON (:) syntax, NOT angle brackets (<>):`,
-  `  ❌ WRONG: const handleClick = (e<HTMLButtonElement>) => {...}`,
-  `  ❌ WRONG: const handleChange = (e<HTMLInputElement>) => {...}`,
-  `  ❌ WRONG: const handleSubmit = (e<HTMLFormElement>) => {...}`,
-  `  ❌ WRONG: (e<HTMLInputElement | HTMLTextAreaElement>) => {...}`,
-  `  ❌ WRONG: onChange={(e<HTMLInputElement>) => {}}`,
-  `  ❌ WRONG: onClick={(e<HTMLButtonElement>) => {}}`,
+  `TYPESCRIPT TYPE CAST SYNTAX — \`as\` followed by TYPE only, never by === or ==:`,
+  `  ❌ e.target.value as === 'Low'`,
+  `  ✅ e.target.value as 'Low' | 'Medium' | 'High'`,
   ``,
-  `  ✅ CORRECT: const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {...}`,
-  `  ✅ CORRECT: const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {...}`,
-  `  ✅ CORRECT: const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {...}`,
-  `  ✅ CORRECT: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {...}`,
-  `  ✅ CORRECT: onChange={(e: React.ChangeEvent<HTMLInputElement>) => {}}`,
-  `  ✅ CORRECT: onClick={(e: React.MouseEvent<HTMLButtonElement>) => {}}`,
-  ``,
-  `THE PATTERN (e<Type>) IS INVALID AND CAUSES SYNTAX ERRORS!`,
-  `ALWAYS USE (e: React.EventType<HTMLElement>) WITH A COLON!`,
-  `ANGLE BRACKETS IN PARAMETERS ARE ONLY FOR GENERICS, USE COLON FOR TYPE ANNOTATIONS!`,
-  ``,
-  `⚠️ CRITICAL: TYPESCRIPT TYPE CAST SYNTAX ⚠️`,
-  ``,
-  `Type casts use \`as\` followed DIRECTLY by a TYPE — NEVER by an operator like === or ==:`,
-  `  ❌ WRONG: e.target.value as === 'Low' | 'Medium' | 'High'   (as followed by === is INVALID)`,
-  `  ❌ WRONG: e.target.value as == 'Low'                        (as followed by == is INVALID)`,
-  `  ❌ WRONG: (value as === SomeType)                           (as === does not exist in TS)`,
-  ``,
-  `  ✅ CORRECT: e.target.value as 'Low' | 'Medium' | 'High'    (as followed by a type literal)`,
-  `  ✅ CORRECT: value as string                                  (as followed by a base type)`,
-  `  ✅ CORRECT: value as SomeType                               (as followed by a type name)`,
-  ``,
-  `The TypeScript \`as\` keyword is for TYPE CASTS only. NEVER combine \`as\` with === or ==.`,
-  ``,
-  `⚠️ CRITICAL: IMPORT SYNTAX ⚠️`,
-  ``,
-  `IMPORT statements MUST have correct brace syntax:`,
-  `  ❌ WRONG: import Input } from '${_ui}input'`,
-  `  ❌ WRONG: import Button, Card } from '${_ui}button'`,
-  `  ❌ WRONG: import { } from '${_ui}card'`,
-  `  ❌ WRONG: import Badge } from '${_ui}badge'`,
-  `  ❌ WRONG: import React, { useState } from${_r}"`,
-  `  ❌ WRONG: import { Input } from'${_ui}input'`,
-  `  ✅ CORRECT: import { Input } from '${_ui}input'`,
-  `  ✅ CORRECT: import { Button } from '${_ui}button'`,
-  `  ✅ CORRECT: import React, { useState, useEffect } from '${_r}'`,
-  ``,
-  `NEVER emit an empty named import like \`import { } from '...'\`.`,
-  `ALWAYS include the opening \`{\` when importing named exports.`,
-  `ALWAYS include a space before the module path: \`from 'module'\` not \`from'module'\`.`,
+  `IMPORT SYNTAX — correct brace syntax required:`,
+  `  ❌ import Input } from '${_ui}input'  (missing opening {)`,
+  `  ❌ import { } from '${_ui}card'  (empty import)`,
+  `  ❌ import { Input } from'${_ui}input'  (missing space before path)`,
+  `  ✅ import { Input } from '${_ui}input'`,
+  `  ✅ import React, { useState, useEffect } from '${_r}'`,
+  `  NEVER emit empty named imports. ALWAYS space before module path.`,
 ].join('\n')
 
 /**
@@ -194,13 +162,13 @@ export const CODEGEN_RULES = [
 export const DESIGN_GUIDELINES = `
 DESIGN GUIDELINES — build beautiful, modern UIs:
 
-- Use a dark oklch color theme in index.css (dark background ~oklch(0.13), light foreground ~oklch(0.95))
-- Use Card components for panels, with rounded-xl corners and subtle shadows
-- Use shadcn/ui components exclusively — never plain <button> or <input> HTML elements
-- Typography hierarchy: bold large title, muted secondary text, consistent spacing (p-4/p-6, gap-3/gap-4)
-- Center content with max-w-lg or max-w-2xl mx-auto; use flex/grid for layout
+- Dark oklch theme in index.css (background ~oklch(0.13), foreground ~oklch(0.95))
+- Use Card components for panels: rounded-xl corners, subtle shadows
+- Use shadcn/ui components exclusively — never plain <button> or <input> HTML
+- Typography: bold large title, muted secondary text, spacing p-4/p-6 gap-3/gap-4
+- Center content: max-w-lg or max-w-2xl mx-auto; flex/grid for layout
 - Add hover: transitions on interactive elements (transition-colors)
-- Prefer accent colors for CTAs; ensure readable contrast using Tailwind semantic tokens
+- Accent colors for CTAs; readable contrast with Tailwind semantic tokens
 `.trim()
 
 /**
@@ -208,90 +176,27 @@ DESIGN GUIDELINES — build beautiful, modern UIs:
  * Extracted from App.tsx generationPromptText / handleApplySuggestion prompt (×3).
  */
 export const JSX_RULES = `
-⚠️ JSX ATTRIBUTE SYNTAX - BREAKING THESE CAUSES SYNTAX ERRORS! ⚠️
+JSX ATTRIBUTE SYNTAX — breaking these causes parse errors:
 
-RULE #1: Arrow functions in event handlers MUST use => not =
-  ❌ WRONG: <button onClick={() = doSomething()}>
-  ❌ WRONG: <button onClick={() = className="..."> doSomething()}>
-  ❌ WRONG: onClick={() = setDialogOpen(false)}
-  ❌ WRONG: onChange={() = setFormData({...})}
-  ✅ CORRECT: <button onClick={() => doSomething()}>
-  ✅ CORRECT: <button onClick={() => doSomething()} className="...">
-  ✅ CORRECT: onClick={() => setDialogOpen(false)}
-  ✅ CORRECT: onChange={() => setFormData({...})}
+RULE #1: Arrow functions in JSX handlers use => not =
+  ❌ <button onClick={() = doSomething()}>
+  ✅ <button onClick={() => doSomething()} className="...">
 
-RULE #2: Each attribute must be separate, with proper spacing
-  ❌ WRONG: <button onClick={handleClick}className="btn">
-  ❌ WRONG: <div className="container"style={{color: 'red'}}>
-  ❌ WRONG: <input type="text"value={value}onChange={handler} />
-  ✅ CORRECT: <button onClick={handleClick} className="btn">
-  ✅ CORRECT: <div className="container" style={{color: 'red'}}>
-  ✅ CORRECT: <input type="text" value={value} onChange={handler} />
+RULE #2: Each attribute needs proper spacing between them
+  ❌ <button onClick={handleClick}className="btn">
+  ✅ <button onClick={handleClick} className="btn">
 
 RULE #3: Self-closing tags must end with />
-  ❌ WRONG: <input type="text">
-  ❌ WRONG: <br>
-  ❌ WRONG: <Input name="email">
-  ✅ CORRECT: <input type="text" />
-  ✅ CORRECT: <br />
-  ✅ CORRECT: <Input name="email" />
+  ❌ <input type="text">  ✅ <input type="text" />
 
-⚠️ JSX NESTING RULES - BREAKING THESE CAUSES SYNTAX ERRORS! ⚠️
+JSX NESTING — block elements forbidden inside inline/heading tags:
+- h1-h6: text + inline only (span/strong/em) — no <p> or <div> inside
+- p: text + inline only — no nested <div>
+- label: close before <input> — ❌ <label>Name<input /></label> ✅ <label>Name</label><input />
+- Every opening tag needs a matching closing tag with SAME name
+- ❌ <div>Content</i>  ✅ <div>Content</div>
 
-RULE #1: Heading tags (h1-h6) can ONLY contain text and inline elements (span, strong, em)
-  ❌ WRONG: <h1>Title<p>Text</p></h1>
-  ❌ WRONG: <h1>Title<div>Text</div></h1>
-  ❌ WRONG: <h1 className="text-4xl font-bold">🍋 Vente de Citrons Frais<p>Description</p></h1>
-  ✅ CORRECT: <h1>Title</h1>\\n<p>Text</p>
-  ✅ CORRECT: <h1 className="text-4xl font-bold">🍋 Vente de Citrons Frais</h1>\\n<p>Description</p>
-
-RULE #2: Paragraph tags (p) can ONLY contain text and inline elements
-  ❌ WRONG: <p>Text<div>More</div></p>
-  ✅ CORRECT: <p>Text</p>\\n<div>More</div>
-
-RULE #3: Label tags must close immediately, cannot wrap inputs
-  ❌ WRONG: <label>Name<input /></label>
-  ❌ WRONG: <label>Quantity<Input type="number" /></label>
-  ✅ CORRECT: <label>Name</label>\\n<input />
-  ✅ CORRECT: <label>Quantity</label>\\n<Input type="number" />
-
-RULE #4: Every opening tag MUST have a matching closing tag
-  ❌ WRONG: <h1>Title\\n<p>Text</p>
-  ❌ WRONG: <button onClick={handler}>Click Here
-  ✅ CORRECT: <h1>Title</h1>\\n<p>Text</p>
-  ✅ CORRECT: <button onClick={handler}>Click Here</button>
-
-RULE #5: Opening and closing tags MUST match EXACTLY
-  ❌ WRONG: <div>Content</i>
-  ❌ WRONG: <input>Content</div>
-  ❌ WRONG: <Button>Click</button>
-  ❌ WRONG: <button>Click</Button>
-  ✅ CORRECT: <div>Content</div>
-  ✅ CORRECT: <input />
-  ✅ CORRECT: <Button>Click</Button>
-  ✅ CORRECT: <button>Click</button>
-
-RULE #6: JSX attribute values containing JSX must be properly structured
-  ❌ WRONG: <button className="px-4" onClick={() => action()}>Click</button className="rounded">
-  ❌ WRONG: onClick={() = className="btn"> action()}>
-  ✅ CORRECT: <button className="px-4 rounded" onClick={() => action()}>Click</button>
-
-RULE #7: Try/catch blocks must have catch or finally clause
-  ❌ WRONG: try { code } (no catch or finally)
-  ✅ CORRECT: try { code } catch (error) { handle }
-  ✅ CORRECT: try { code } finally { cleanup }
-
-VALIDATION CHECKLIST: Before returning code, verify EVERY file:
-✓ ALL arrow functions use => not =
-✓ ALL attributes have proper spacing between them
-✓ NO <p> or <div> inside <h1>-<h6>
-✓ ALL <label> tags closed before <Input> or <input>
-✓ EVERY opening tag has matching closing tag with SAME tag name (case-sensitive)
-✓ ALL self-closing tags end with />
-✓ NO attribute syntax mixed with tag content (e.g. closing tag with attribute)
-✓ ALL try blocks have catch or finally
-
-IMPORTANT: Files containing JSX MUST use the .tsx extension (e.g. src/App.tsx, src/components/MyComp.tsx). Never use .ts for files with JSX/HTML markup.
+Files with JSX MUST use .tsx extension (src/App.tsx, src/components/Foo.tsx).
 `.trim()
 
 /**
@@ -306,25 +211,15 @@ Return ONLY a valid JSON object with this exact structure:
     { "path": "src/index.css", "content": "full CSS content here" }
   ]
 }
-Do NOT wrap in markdown code fences. Return raw JSON only. Add additional file entries only for custom components if needed.
+No markdown fences. Raw JSON only. Add extra entries only for custom components.
 
-⚠️ JSON ESCAPING — CRITICAL ⚠️
-All backslashes in string values MUST be double-escaped for valid JSON.
-  ❌ WRONG: "content": "const re = /\s+/g"       (bare \s is invalid JSON)
-  ❌ WRONG: "content": "const re = /\d+/"         (bare \d is invalid JSON)
-  ❌ WRONG: "content": "path = C:\Users\foo"       (bare \U \f are invalid JSON)
-  ✅ CORRECT: "content": "const re = /\\s+/g"     (double-escaped)
-  ✅ CORRECT: "content": "const re = /\\d+/"      (double-escaped)
-  ✅ CORRECT: "content": "path = C:\\\\Users\\\\foo" (double-escaped)
-Only these are valid single-backslash JSON escapes: \\" \\n \\r \\t \\\\ \\/ \\b \\f \\uXXXX
+JSON ESCAPING: All backslashes in string values MUST be double-escaped.
+  ❌ "content": "const re = /\s+/g"  ✅ "content": "const re = /\\s+/g"
+Valid single-backslash escapes: \\" \\n \\r \\t \\\\ \\/ \\b \\f \\uXXXX
 
-⚠️ DOUBLE QUOTES IN CODE — CRITICAL ⚠️
-Any double quote " that appears inside a string value MUST be escaped as \\"
-  ❌ WRONG: "content": "const msg = "hello""    (unescaped " breaks JSON)
-  ❌ WRONG: "content": "type X = { a: "foo" }"  (unescaped " breaks JSON)
-  ✅ CORRECT: "content": "const msg = \\"hello\\""
-  ✅ CORRECT: "content": "type X = { a: \\"foo\\" }"
-Use single quotes ' in your TypeScript/JSX code wherever possible to avoid this issue.
+DOUBLE QUOTES in code MUST be escaped as \\"
+  ❌ "content": "const x = "hello""  ✅ "content": "const x = \\"hello\\""
+Use single quotes ' in TypeScript/JSX to avoid escaping issues.
 `.trim()
 
 // ─────────────────────────────────────────────────────────────────────────────
