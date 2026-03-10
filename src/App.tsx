@@ -217,7 +217,7 @@ export default function App() {
     // 1. selectedModel === 'custom' → use customModelId (explicit user override)
     // 2. selectedModel is set       → use selectedModel (user UI selection wins)
     // 3. task is provided           → use selectModel(task, models) as router fallback
-    // 4. empty string               → throw (no model available)
+    // If resolvedId is empty after all branches → throw (no model available)
     const resolvedId = selectedModel === 'custom'
       ? customModelId.trim()
       : selectedModel || (task ? selectModel(task, models) : '')

@@ -1,4 +1,4 @@
-# generated: 2026-03-09 (updated: 2026-03-10 — epics 1-5 code review completed, all epic-5 issues fixed, 473 tests passing)
+# generated: 2026-03-09 (updated: 2026-03-10 — epics 1-6 code review completed, all epic-6 issues fixed, 517 tests passing)
 # project: github-spark-clone
 # project_key: NOKEY
 # tracking_system: file-system
@@ -103,10 +103,10 @@ development_status:
   # Priority: Optional | FRs: FR4, FR16 | Depends on: EP-01, EP-05
   # ⚠️ Do not start until EP-01 through EP-05 are all done
   # ─────────────────────────────────────────────────────────────────────────────
-  epic-6: in-progress
-  6-1-create-model-router-ts-service: review
-  6-2-define-default-model-routing-table: review
-  6-3-wire-model-router-to-callllm-calls: review
+  epic-6: done
+  6-1-create-model-router-ts-service: done
+  6-2-define-default-model-routing-table: done
+  6-3-wire-model-router-to-callllm-calls: done
   epic-6-retrospective: optional
 
   # ─────────────────────────────────────────────────────────────────────────────

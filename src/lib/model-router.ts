@@ -19,13 +19,13 @@ export interface ModelEntry {
 }
 
 /** Maps each task type to the desired capability tag */
-export type ModelRoutingTable = Record<TaskType, CapabilityTag>
+export type ModelRoutingTable = Readonly<Record<TaskType, CapabilityTag>>
 
 /**
  * Default routing table mapping tasks to model capability levels.
  * Uses capability tags, not model names, to remain stable as catalog changes.
  */
-export const DEFAULT_ROUTING_TABLE: ModelRoutingTable = {
+export const DEFAULT_ROUTING_TABLE: ModelRoutingTable = Object.freeze({
   /** Full app generation requires maximum capability for best output quality */
   generate: 'large',
   /** Code review requires strong reasoning to detect subtle bugs */
@@ -34,16 +34,22 @@ export const DEFAULT_ROUTING_TABLE: ModelRoutingTable = {
   suggest: 'mini',
   /** Incremental refinements target specific files — mini is sufficient and configurable */
   refine: 'mini',
-}
+})
 
 /**
  * Infers the capability tag for a model based on its id/name heuristics.
+ * If explicit tags are present on the model, they take priority over heuristics.
  * The GitHub Models API does not include capability tags, so we derive them.
  *
+ * Priority: explicit model.tags[0] → keyword heuristics (mini/large)
  * Mini model keywords: 'mini', 'small', '3.5', 'flash', 'haiku', 'phi', 'nano'
  * Everything else is considered 'large'.
  */
 export function inferCapabilityTag(model: ModelEntry): CapabilityTag {
+  // Prefer explicit tags over heuristics when available
+  if (model.tags && model.tags.length > 0) {
+    return model.tags[0]
+  }
   const lowerIdName = (model.id + ' ' + model.name).toLowerCase()
   const miniKeywords = ['mini', 'small', '3.5', 'flash', 'haiku', 'phi', 'nano']
   return miniKeywords.some((kw) => lowerIdName.includes(kw)) ? 'mini' : 'large'

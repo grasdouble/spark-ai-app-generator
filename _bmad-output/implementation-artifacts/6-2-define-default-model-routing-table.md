@@ -1,6 +1,6 @@
 # Story 6.2: Define default model routing table
 
-Status: review
+Status: done
 
 ## Story
 
@@ -116,3 +116,9 @@ None.
 
 - `src/lib/__tests__/model-router.test.ts` — added Story 6.2 describe block (13 new tests)
 - `_bmad-output/implementation-artifacts/6-2-define-default-model-routing-table.md` — status updated, tasks marked complete, Dev Agent Record filled
+
+### Change Log
+
+| Date | Version | Description | Author |
+|------|---------|-------------|--------|
+| 2026-03-10 | 1.1 | Code review completed — M4 fix: `ModelRoutingTable` typed as `Readonly<Record<TaskType, CapabilityTag>>`, `DEFAULT_ROUTING_TABLE` wrapped with `Object.freeze()`; L1 fix: `inferCapabilityTag` now honours `model.tags[0]` before heuristics. All 517 tests passing. Status → done. | claude-sonnet-4.6 |

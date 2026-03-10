@@ -377,7 +377,7 @@ export function useGenerationEngine({
       } finally {
         logLLMCall({
           model: selectedModel || selectModel('refine', availableModels),
-          task: 'apply-suggestion',
+          task: 'refine',
           promptLengthChars: applyLengthChars,
           responseLengthChars: applyResult.length,
           durationMs: stopApply(),

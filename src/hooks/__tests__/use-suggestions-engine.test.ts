@@ -399,6 +399,7 @@ describe('useSuggestionsEngine — interface contract', () => {
 async function simulateSuggestWithObservability(
   callLLMFn: (opts: CallLLMOptions) => Promise<string>,
   generation: Generation,
+  model: string = 'test-model',
 ): Promise<void> {
   const { buildSuggestionPrompt } = await import('@/lib/prompt-builders')
   const suggestMessages = [
@@ -417,13 +418,13 @@ async function simulateSuggestWithObservability(
   let suggestError: string | undefined
 
   try {
-    suggestResult = await callLLMFn({ mode: 'json', messages: suggestMessages })
+    suggestResult = await callLLMFn({ mode: 'json', messages: suggestMessages, task: 'suggest' })
   } catch (err) {
     suggestError = err instanceof Error ? err.message : String(err)
     throw err
   } finally {
     logLLMCall({
-      model: 'unknown',
+      model: model || 'fallback-model',
       task: 'suggest',
       promptLengthChars: suggestLengthChars,
       responseLengthChars: suggestResult.length,
@@ -447,7 +448,7 @@ describe('Story 5.2 — observability wiring in use-suggestions-engine', () => {
   it('logLLMCall is called after a successful suggest callLLM (AC #1)', async () => {
     const callLLMFn = vi.fn().mockResolvedValue(VALID_SUGGESTIONS_RESPONSE)
 
-    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION)
+    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION, 'gpt-4.1')
 
     expect(logLLMCall).toHaveBeenCalledOnce()
   })
@@ -455,7 +456,7 @@ describe('Story 5.2 — observability wiring in use-suggestions-engine', () => {
   it('logLLMCall receives task=suggest (AC #1)', async () => {
     const callLLMFn = vi.fn().mockResolvedValue(VALID_SUGGESTIONS_RESPONSE)
 
-    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION)
+    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION, 'gpt-4.1')
 
     expect(logLLMCall).toHaveBeenCalledWith(expect.objectContaining({ task: 'suggest' }))
   })
@@ -464,7 +465,7 @@ describe('Story 5.2 — observability wiring in use-suggestions-engine', () => {
     vi.mocked(measureLLMCall).mockReturnValue(() => 77)
     const callLLMFn = vi.fn().mockResolvedValue(VALID_SUGGESTIONS_RESPONSE)
 
-    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION)
+    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION, 'gpt-4.1')
 
     expect(logLLMCall).toHaveBeenCalledWith(expect.objectContaining({ durationMs: 77 }))
   })
@@ -472,7 +473,7 @@ describe('Story 5.2 — observability wiring in use-suggestions-engine', () => {
   it('logLLMCall receives promptLengthChars > 0 (AC #5)', async () => {
     const callLLMFn = vi.fn().mockResolvedValue(VALID_SUGGESTIONS_RESPONSE)
 
-    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION)
+    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION, 'gpt-4.1')
 
     const call = vi.mocked(logLLMCall).mock.calls[0][0]
     expect(call.promptLengthChars).toBeGreaterThan(0)
@@ -481,7 +482,7 @@ describe('Story 5.2 — observability wiring in use-suggestions-engine', () => {
   it('logLLMCall receives responseLengthChars = response.length on success (AC #5)', async () => {
     const callLLMFn = vi.fn().mockResolvedValue(VALID_SUGGESTIONS_RESPONSE)
 
-    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION)
+    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION, 'gpt-4.1')
 
     const call = vi.mocked(logLLMCall).mock.calls[0][0]
     expect(call.responseLengthChars).toBe(VALID_SUGGESTIONS_RESPONSE.length)
@@ -490,7 +491,7 @@ describe('Story 5.2 — observability wiring in use-suggestions-engine', () => {
   it('logLLMCall is called even when callLLM throws (AC #1 finally block)', async () => {
     const callLLMFn = vi.fn().mockRejectedValue(new Error('Rate limited'))
 
-    await expect(simulateSuggestWithObservability(callLLMFn, BASE_GENERATION)).rejects.toThrow(
+    await expect(simulateSuggestWithObservability(callLLMFn, BASE_GENERATION, 'gpt-4.1')).rejects.toThrow(
       'Rate limited',
     )
 
@@ -500,7 +501,7 @@ describe('Story 5.2 — observability wiring in use-suggestions-engine', () => {
   it('logLLMCall receives error field when callLLM throws (AC #4)', async () => {
     const callLLMFn = vi.fn().mockRejectedValue(new Error('Suggest timeout'))
 
-    await expect(simulateSuggestWithObservability(callLLMFn, BASE_GENERATION)).rejects.toThrow()
+    await expect(simulateSuggestWithObservability(callLLMFn, BASE_GENERATION, 'gpt-4.1')).rejects.toThrow()
 
     expect(logLLMCall).toHaveBeenCalledWith(
       expect.objectContaining({ error: 'Suggest timeout' }),
@@ -510,7 +511,7 @@ describe('Story 5.2 — observability wiring in use-suggestions-engine', () => {
   it('logLLMCall error field is undefined on success (AC #4)', async () => {
     const callLLMFn = vi.fn().mockResolvedValue(VALID_SUGGESTIONS_RESPONSE)
 
-    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION)
+    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION, 'gpt-4.1')
 
     const call = vi.mocked(logLLMCall).mock.calls[0][0]
     expect(call.error).toBeUndefined()
@@ -519,7 +520,7 @@ describe('Story 5.2 — observability wiring in use-suggestions-engine', () => {
   it('filesGenerated is NOT included in suggest log event (AC #4 - no filesGenerated)', async () => {
     const callLLMFn = vi.fn().mockResolvedValue(VALID_SUGGESTIONS_RESPONSE)
 
-    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION)
+    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION, 'gpt-4.1')
 
     const call = vi.mocked(logLLMCall).mock.calls[0][0]
     expect(call.filesGenerated).toBeUndefined()
@@ -528,8 +529,47 @@ describe('Story 5.2 — observability wiring in use-suggestions-engine', () => {
   it('measureLLMCall is invoked once per suggest callLLM site (AC #2)', async () => {
     const callLLMFn = vi.fn().mockResolvedValue(VALID_SUGGESTIONS_RESPONSE)
 
-    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION)
+    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION, 'gpt-4.1')
 
     expect(measureLLMCall).toHaveBeenCalledOnce()
+  })
+})
+
+describe('Story 6.3 — task field wiring in callLLM calls (suggestions)', () => {
+  it('callLLM is invoked with task: "suggest" for suggestion generation', async () => {
+    const callLLMFn = vi.fn().mockResolvedValue(VALID_SUGGESTIONS_RESPONSE)
+
+    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION, 'gpt-4.1')
+
+    expect(callLLMFn).toHaveBeenCalledWith(
+      expect.objectContaining({ task: 'suggest' }),
+    )
+  })
+})
+
+describe('Story 6.3 — resolved model in logLLMCall (suggestions)', () => {
+  it('logLLMCall receives the selectedModel value when provided', async () => {
+    vi.clearAllMocks()
+    vi.mocked(measureLLMCall).mockReturnValue(() => 42)
+    const callLLMFn = vi.fn().mockResolvedValue(VALID_SUGGESTIONS_RESPONSE)
+
+    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION, 'gpt-4.1')
+
+    expect(logLLMCall).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'gpt-4.1' }),
+    )
+  })
+
+  it('logLLMCall does not receive "unknown" as model when selectedModel is provided', async () => {
+    vi.clearAllMocks()
+    vi.mocked(measureLLMCall).mockReturnValue(() => 42)
+    const callLLMFn = vi.fn().mockResolvedValue(VALID_SUGGESTIONS_RESPONSE)
+
+    await simulateSuggestWithObservability(callLLMFn, BASE_GENERATION, 'gpt-4o-mini')
+
+    const calls = vi.mocked(logLLMCall).mock.calls
+    calls.forEach(([event]) => {
+      expect(event.model).not.toBe('unknown')
+    })
   })
 })

@@ -1,6 +1,6 @@
 # Story 6.1: Create model-router.ts service
 
-Status: review
+Status: done
 
 ## Story
 
@@ -176,3 +176,4 @@ None — pure service module, no runtime dependencies, no mocking required.
 | Date | Agent | Change |
 |------|-------|--------|
 | 2026-03-10 | claude-sonnet-4.6 | Implemented Story 6.1: created model-router.ts service and 22 unit tests; all 495 tests pass; status set to review |
+| 2026-03-10 | claude-sonnet-4.6 | Code review fixes: M4 — DEFAULT_ROUTING_TABLE frozen via Object.freeze() + ModelRoutingTable typed as Readonly; L1 — inferCapabilityTag now honours model.tags before heuristics; status set to done |

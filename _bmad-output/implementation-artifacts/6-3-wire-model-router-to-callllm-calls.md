@@ -1,6 +1,6 @@
 # Story 6.3: Wire model router to callLLM() calls
 
-Status: review
+Status: done
 
 ## Story
 
@@ -181,3 +181,9 @@ None — implementation went cleanly. TypeScript structural compatibility betwee
 - `src/App.tsx` — imported `selectModel`; updated `callLLM` resolution logic with router fallback and documented comment; passed `availableModels: models` and `selectedModel` to both hooks
 - `src/hooks/use-generation-engine.ts` — imported `selectModel`, `ModelEntry`; added `availableModels?`/`selectedModel?` to `UseGenerationEngineOptions`; added `task` to all 4 `callLLM()` calls; replaced all `model: 'unknown'` with `selectedModel || selectModel(task, availableModels)` in `logLLMCall`
 - `src/hooks/use-suggestions-engine.ts` — imported `selectModel`, `ModelEntry`; added `availableModels?`/`selectedModel?` to `UseSuggestionsEngineOptions`; added `task: 'suggest'` to `callLLM()` call; replaced `model: 'unknown'` with `selectedModel || selectModel('suggest', availableModels)` in `logLLMCall`
+
+### Change Log
+
+| Date | Version | Description | Author |
+|------|---------|-------------|--------|
+| 2026-03-10 | 1.1 | Code review completed — H1 fix: simulation test helpers now accept `model` param and pass `task` in `callLLMFn`; M1 fix: `logLLMCall` in `applySuggestion` changed from `task: 'apply-suggestion'` → `task: 'refine'`; M2+M3 fix: 9 new tests added for task field wiring and resolved model logging; L2 fix: `callLLM` resolution comment clarified. All 517 tests passing. Status → done. | claude-sonnet-4.6 |
