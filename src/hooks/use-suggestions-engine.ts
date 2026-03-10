@@ -19,8 +19,8 @@ import type { Generation, Suggestion, CallLLMOptions } from '@/types'
 import { buildSuggestionPrompt } from '@/lib/prompt-builders'
 import { parseSuggestions } from '@/lib/response-parser'
 import { logLLMCall, measureLLMCall } from '@/lib/observability'
-import { selectModel } from '@/lib/model-router'
-import type { ModelEntry } from '@/lib/model-router'
+import type { ModelConfig } from '@/lib/model-router'
+import { resolveModelId } from '@/lib/model-router'
 
 // ── Rate-limit cooldown ────────────────────────────────────────────────────────
 // Fixed pre-emptive pause between the main generation call and the suggestion
@@ -37,11 +37,11 @@ const FALLBACK_SUGGESTIONS: Suggestion[] = [
 
 export interface UseSuggestionsEngineOptions {
   callLLM: (options: CallLLMOptions) => Promise<string>
-  availableModels?: ModelEntry[]
-  selectedModel?: string
+  modelConfigs?: ModelConfig[]
+  selectedConfigId?: string
 }
 
-export function useSuggestionsEngine({ callLLM, availableModels = [], selectedModel = '' }: UseSuggestionsEngineOptions) {
+export function useSuggestionsEngine({ callLLM, modelConfigs = [], selectedConfigId = '' }: UseSuggestionsEngineOptions) {
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
   const [isLoadingSuggestions, setIsLoadingSuggestions] = useState(false)
 
@@ -78,7 +78,7 @@ export function useSuggestionsEngine({ callLLM, availableModels = [], selectedMo
         throw err
       } finally {
         logLLMCall({
-          model: selectedModel || selectModel('suggest', availableModels),
+          model: resolveModelId(modelConfigs, selectedConfigId, 'suggest'),
           task: 'suggest',
           promptLengthChars: suggestLengthChars,
           responseLengthChars: suggestResult.length,

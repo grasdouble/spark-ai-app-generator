@@ -22,18 +22,13 @@ import { GenerationHistory } from '@/components/GenerationHistory'
 import { LivePreview } from '@/components/LivePreview'
 import { exportAsZip } from '@/lib/export'
 import { computeBackoffMs } from '@/lib/retry'
-import { selectModel } from '@/lib/model-router'
+import type { ModelConfig } from '@/lib/model-router'
+import { resolveModelId } from '@/lib/model-router'
 
 // ── Persistence boundary ─────────────────────────────────────────────────────
 // Builder tool state (history, session): useLocalStorage from '@/hooks/use-local-storage'
 // Generated app state: useKV from '@github/spark/hooks' (injected into generated code via prompts)
 // These two must NEVER cross — useKV in builder code would conflict with the generated app runtime.
-
-interface CatalogModel {
-  id: string
-  name: string
-  publisher: string
-}
 
 // ── PAT sessionStorage helpers ──────────────────────────────────────────────
 // sessionStorage is preferred over cookies for client-side secrets:
@@ -49,23 +44,6 @@ function readPATSession(): string | null {
 }
 function clearPATSession() {
   try { sessionStorage.removeItem(PAT_KEY) } catch {}
-}
-
-// ── Models localStorage cache (TTL: 24 h) ───────────────────────────────────
-const MODELS_CACHE_KEY = 'spark_models_cache'
-const MODELS_CACHE_TTL = 24 * 60 * 60 * 1000
-interface ModelsCache { data: CatalogModel[]; ts: number }
-function saveModelsCache(models: CatalogModel[]) {
-  try { localStorage.setItem(MODELS_CACHE_KEY, JSON.stringify({ data: models, ts: Date.now() })) } catch {}
-}
-function readModelsCache(): CatalogModel[] | null {
-  try {
-    const raw = localStorage.getItem(MODELS_CACHE_KEY)
-    if (!raw) return null
-    const cache: ModelsCache = JSON.parse(raw)
-    if (Date.now() - cache.ts > MODELS_CACHE_TTL) { localStorage.removeItem(MODELS_CACHE_KEY); return null }
-    return cache.data
-  } catch { return null }
 }
 
 const EXAMPLE_PROMPTS = [
@@ -96,10 +74,9 @@ export default function App() {
   const [selectedFile, setSelectedFile] = useState<string | null>(null)
   const [generations, setGenerations] = useLocalStorage<Generation[]>('spark-generations', [])
   const [activeTab, setActiveTab] = useState('code')
-  const [models, setModels] = useState<CatalogModel[]>([])
-  const [isLoadingModels, setIsLoadingModels] = useState(false)
-  const [selectedModel, setSelectedModel] = useState<string>('')
-  const [customModelId, setCustomModelId] = useState('')
+  const [modelConfigs, setModelConfigs] = useState<ModelConfig[]>([])
+  const [selectedConfigId, setSelectedConfigId] = useState<string>('intermediate')
+  const [isLoadingConfigs, setIsLoadingConfigs] = useState(false)
   const [refinementInput, setRefinementInput] = useState('')
 
   // ── Template loading (Story 2.6) ────────────────────────────────────────────
@@ -132,7 +109,7 @@ export default function App() {
       })
       savePATSession(token)
       if (!silent) toast.success('Connected to GitHub!')
-      fetchModels(token)
+      loadModelConfigs()
     } catch (error) {
       if (!silent) toast.error(error instanceof Error ? error.message : 'Failed to connect to GitHub')
     } finally {
@@ -177,33 +154,18 @@ export default function App() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user])
 
-  const fetchModels = async (token: string) => {
-    // Serve from cache if fresh (avoids a network round-trip on every page load)
-    const cached = readModelsCache()
-    if (cached && cached.length > 0) {
-      setModels(cached)
-      setSelectedModel(cached[0].id)
-      return
-    }
-    setIsLoadingModels(true)
+  const loadModelConfigs = async () => {
+    setIsLoadingConfigs(true)
     try {
-      const res = await fetch('/github-models-proxy/catalog/models', {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: 'application/vnd.github+json',
-          'X-GitHub-Api-Version': '2022-11-28',
-        },
-      })
-      if (!res.ok) throw new Error(`Failed to fetch models: ${res.status}`)
-      const data: CatalogModel[] = await res.json()
-      saveModelsCache(data)
-      setModels(data)
-      if (data.length > 0) setSelectedModel(data[0].id)
+      const res = await fetch('/model-configs.json')
+      if (!res.ok) throw new Error(`Failed to fetch model configs: ${res.status}`)
+      const data: ModelConfig[] = await res.json()
+      setModelConfigs(data)
     } catch (error) {
-      console.error('Failed to fetch models:', error)
-      toast.error('Failed to load model catalog')
+      console.error('Failed to load model configs:', error)
+      toast.error('Failed to load model configurations')
     } finally {
-      setIsLoadingModels(false)
+      setIsLoadingConfigs(false)
     }
   }
 
@@ -213,18 +175,11 @@ export default function App() {
     onChunk,
     task,
   }: CallLLMOptions): Promise<string> => {
-    // Resolution order (Story 6.3):
-    // 1. selectedModel === 'custom' → use customModelId (explicit user override)
-    // 2. selectedModel is set       → use selectedModel (user UI selection wins)
-    // 3. task is provided           → use selectModel(task, models) as router fallback
-    // If resolvedId is empty after all branches → throw (no model available)
-    const resolvedId = selectedModel === 'custom'
-      ? customModelId.trim()
-      : selectedModel || (task ? selectModel(task, models) : '')
+    // Resolve model ID from the selected config + task
+    const resolvedId = task ? resolveModelId(modelConfigs, selectedConfigId, task) : ''
     if (!resolvedId) throw new Error('Please select a model')
-    const modelDef = models.find(m => m.id === resolvedId)
     const useStream = mode === 'streaming'
-    const supportsJsonFormat = mode === 'json' && !useStream && (modelDef?.publisher?.toLowerCase().includes('openai') ?? false)
+    const supportsJsonFormat = mode === 'json' && !useStream && resolvedId.toLowerCase().includes('openai')
 
     const startMs = performance.now()
 
@@ -262,7 +217,27 @@ export default function App() {
       if (!res.ok) {
         const durationMs = Math.round(performance.now() - startMs)
         const text = await res.text().catch(() => res.statusText)
-        console.error('callLLM failed', { model: resolvedId, status: res.status, durationMs })
+        // Estimate tokens sent (rough approximation: 1 token ≈ 4 chars)
+        const bodyStr = JSON.stringify({ model: resolvedId, messages, stream: useStream })
+        const estimatedTokens = Math.round(bodyStr.length / 4)
+        // Parse structured error if available (e.g. tokens_limit_reached)
+        let parsedError: { code?: string; message?: string; details?: string } = {}
+        try { parsedError = JSON.parse(text)?.error ?? {} } catch { /* raw text fallback */ }
+        if (parsedError.code === 'tokens_limit_reached') {
+          // Extract the model token limit from the error message, e.g. "Max size: 8000 tokens."
+          const limitMatch = parsedError.message?.match(/Max size:\s*([\d,]+)\s*tokens/i)
+          const modelLimit = limitMatch ? parseInt(limitMatch[1].replace(',', ''), 10) : '?'
+          console.error('[callLLM] tokens_limit_reached', {
+            model: resolvedId,
+            estimatedTokensSent: estimatedTokens,
+            modelLimit,
+            overshootBy: typeof modelLimit === 'number' ? estimatedTokens - modelLimit : '?',
+            status: res.status,
+            durationMs,
+          })
+        } else {
+          console.error('callLLM failed', { model: resolvedId, status: res.status, estimatedTokensSent: estimatedTokens, durationMs })
+        }
         throw new Error(`GitHub Models error ${res.status}: ${text}`)
       }
 
@@ -304,11 +279,11 @@ export default function App() {
   // ── useSuggestionsEngine hook (Story 2.6) ───────────────────────────────────
   // Encapsulates suggestion generation with 3s cooldown + parseSuggestions (Story 2.7).
   // callLLM is passed here because it depends on user.pat + selectedModel + models.
-  // availableModels + selectedModel passed for model routing observability (Story 6.3).
+  // modelConfigs + selectedConfigId passed for model routing (Story 6.x).
   const { suggestions, setSuggestions, generateSuggestions } = useSuggestionsEngine({
     callLLM,
-    availableModels: models,
-    selectedModel,
+    modelConfigs,
+    selectedConfigId,
   })
 
   // ── useGenerationEngine hook (Story 2.5) ────────────────────────────────────
@@ -316,7 +291,7 @@ export default function App() {
   // callLLM stays here (needs user.pat + selectedModel + models state).
   // templateFiles provided by useTemplateFiles() (Story 2.6).
   // onGenerationSaved persists to localStorage and handles post-generation UI.
-  // availableModels + selectedModel passed for model routing observability (Story 6.3).
+  // modelConfigs + selectedConfigId passed for model routing (Story 6.x).
   const {
     generate,
     refine,
@@ -329,8 +304,8 @@ export default function App() {
     callLLM,
     templateFiles,
     templateManifest,
-    availableModels: models,
-    selectedModel,
+    modelConfigs,
+    selectedConfigId,
     onGenerationSaved: (generation: Generation) => {
       setGenerations(prev => [generation, ...(prev || [])])
       // Select the first file of each new generation so the code viewer is populated
@@ -543,27 +518,23 @@ export default function App() {
           </div>
           <div className="space-y-2">
             <div className="flex items-center gap-2">
-                <label className="text-sm text-muted-foreground whitespace-nowrap">Modèle IA</label>
-                <Select value={selectedModel} onValueChange={setSelectedModel} disabled={isLoadingModels || models.length === 0}>
+                <label className="text-sm text-muted-foreground whitespace-nowrap">AI Model</label>
+                <Select value={selectedConfigId} onValueChange={setSelectedConfigId} disabled={isLoadingConfigs}>
                   <SelectTrigger className="w-64">
-                    <SelectValue placeholder={isLoadingModels ? 'Loading models…' : 'Connect to load models'} />
+                    <SelectValue placeholder={isLoadingConfigs ? 'Loading configs…' : 'Select quality'} />
                   </SelectTrigger>
                   <SelectContent>
-                    {models.map(m => (
-                      <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
+                    {modelConfigs.map(c => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.name}
+                        {c.description && (
+                          <span className="ml-1.5 text-xs text-muted-foreground">— {c.description}</span>
+                        )}
+                      </SelectItem>
                     ))}
-                    <SelectItem value="custom">Other (custom ID)…</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
-            {selectedModel === 'custom' && (
-                <Input
-                  placeholder="ex : claude-3-7-sonnet, Mistral-large-2411…"
-                  value={customModelId}
-                  onChange={(e) => setCustomModelId(e.target.value)}
-                  className="text-sm"
-                />
-              )}
           </div>
           <Button 
             onClick={handleGenerate}

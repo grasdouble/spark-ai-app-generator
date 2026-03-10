@@ -1,192 +1,163 @@
 import { describe, it, expect } from 'vitest'
 import {
-  selectModel,
-  inferCapabilityTag,
-  DEFAULT_ROUTING_TABLE,
-  type ModelEntry,
-  type ModelRoutingTable,
+  resolveTaskConfig,
+  resolveModelId,
+  resolveTokenLimit,
+  DEFAULT_TOKEN_LIMIT,
+  type ModelConfig,
+  type TaskConfig,
 } from '../model-router'
 
-describe('inferCapabilityTag', () => {
-  it('returns mini for model with "mini" in id', () => {
-    expect(inferCapabilityTag({ id: 'gpt-4o-mini', name: 'GPT-4o Mini', publisher: 'OpenAI' })).toBe('mini')
+// ─────────────────────────────────────────────────────────────────────────────
+// Local fixture — do NOT import model-configs.json in tests
+// ─────────────────────────────────────────────────────────────────────────────
+
+const mockConfigs: ModelConfig[] = [
+  {
+    id: 'quality',
+    name: 'Quality',
+    description: 'Best output quality',
+    tasks: {
+      generate: { modelId: 'openai/gpt-4o',      tokenLimit: 128000 },
+      review:   { modelId: 'openai/gpt-4o',      tokenLimit: 128000 },
+      refine:   { modelId: 'openai/gpt-4o-mini', tokenLimit: 128000 },
+      suggest:  { modelId: 'openai/gpt-4o-mini', tokenLimit: 128000 },
+    },
+  },
+  {
+    id: 'intermediate',
+    name: 'Intermediate',
+    description: 'Balanced quality and speed',
+    tasks: {
+      generate: { modelId: 'openai/gpt-4.1',      tokenLimit: 32000 },
+      review:   { modelId: 'openai/gpt-4.1',      tokenLimit: 32000 },
+      refine:   { modelId: 'openai/gpt-4.1-mini', tokenLimit: 32000 },
+      suggest:  { modelId: 'openai/gpt-4.1-mini', tokenLimit: 32000 },
+    },
+  },
+  {
+    id: 'fast',
+    name: 'Fast',
+    description: 'Low latency and cost',
+    tasks: {
+      generate: { modelId: 'openai/gpt-4.1-mini', tokenLimit: 8000 },
+      review:   { modelId: 'openai/gpt-4.1-mini', tokenLimit: 8000 },
+      refine:   { modelId: 'openai/gpt-4.1-nano', tokenLimit: 8000 },
+      suggest:  { modelId: 'openai/gpt-4.1-nano', tokenLimit: 8000 },
+    },
+  },
+]
+
+// ─────────────────────────────────────────────────────────────────────────────
+// resolveTaskConfig
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('resolveTaskConfig', () => {
+  it('returns the correct TaskConfig for quality/generate', () => {
+    const result = resolveTaskConfig(mockConfigs, 'quality', 'generate')
+    expect(result).toEqual<TaskConfig>({ modelId: 'openai/gpt-4o', tokenLimit: 128000 })
   })
 
-  it('returns mini for model with "small" in name', () => {
-    expect(inferCapabilityTag({ id: 'some-model', name: 'Small Model', publisher: 'Test' })).toBe('mini')
+  it('returns the correct TaskConfig for quality/refine', () => {
+    const result = resolveTaskConfig(mockConfigs, 'quality', 'refine')
+    expect(result).toEqual<TaskConfig>({ modelId: 'openai/gpt-4o-mini', tokenLimit: 128000 })
   })
 
-  it('returns mini for model with "3.5" in id', () => {
-    expect(inferCapabilityTag({ id: 'gpt-3.5-turbo', name: 'GPT-3.5 Turbo', publisher: 'OpenAI' })).toBe('mini')
+  it('returns the correct TaskConfig for intermediate/generate', () => {
+    const result = resolveTaskConfig(mockConfigs, 'intermediate', 'generate')
+    expect(result).toEqual<TaskConfig>({ modelId: 'openai/gpt-4.1', tokenLimit: 32000 })
   })
 
-  it('returns mini for model with "flash" in id', () => {
-    expect(inferCapabilityTag({ id: 'gemini-flash', name: 'Gemini Flash', publisher: 'Google' })).toBe('mini')
+  it('returns the correct TaskConfig for fast/refine', () => {
+    const result = resolveTaskConfig(mockConfigs, 'fast', 'refine')
+    expect(result).toEqual<TaskConfig>({ modelId: 'openai/gpt-4.1-nano', tokenLimit: 8000 })
   })
 
-  it('returns mini for model with "haiku" in name', () => {
-    expect(inferCapabilityTag({ id: 'claude-haiku', name: 'Claude Haiku', publisher: 'Anthropic' })).toBe('mini')
+  it('returns null for an unknown configId', () => {
+    expect(resolveTaskConfig(mockConfigs, 'nonexistent', 'generate')).toBeNull()
   })
 
-  it('returns mini for model with "phi" in id', () => {
-    expect(inferCapabilityTag({ id: 'Phi-3.5-mini', name: 'Phi 3.5 Mini', publisher: 'Microsoft' })).toBe('mini')
+  it('returns null for an empty configs array', () => {
+    expect(resolveTaskConfig([], 'quality', 'generate')).toBeNull()
   })
 
-  it('returns mini for model with "nano" in id', () => {
-    expect(inferCapabilityTag({ id: 'gemini-nano', name: 'Gemini Nano', publisher: 'Google' })).toBe('mini')
-  })
-
-  it('returns large for generic/unknown model id', () => {
-    expect(inferCapabilityTag({ id: 'gpt-4.1', name: 'GPT-4.1', publisher: 'OpenAI' })).toBe('large')
-  })
-
-  it('returns large for gpt-4o (no mini keyword)', () => {
-    expect(inferCapabilityTag({ id: 'gpt-4o', name: 'GPT-4o', publisher: 'OpenAI' })).toBe('large')
-  })
-
-  it('is case-insensitive', () => {
-    expect(inferCapabilityTag({ id: 'GPT-4O-MINI', name: 'Large Model', publisher: 'Test' })).toBe('mini')
-  })
-})
-
-describe('selectModel', () => {
-  const largeModel: ModelEntry = { id: 'gpt-4.1', name: 'GPT-4.1', publisher: 'OpenAI' }
-  const miniModel: ModelEntry = { id: 'gpt-4o-mini', name: 'GPT-4o Mini', publisher: 'OpenAI' }
-  const models = [largeModel, miniModel]
-
-  it('returns large model for generate task', () => {
-    expect(selectModel('generate', models)).toBe('gpt-4.1')
-  })
-
-  it('returns large model for review task', () => {
-    expect(selectModel('review', models)).toBe('gpt-4.1')
-  })
-
-  it('returns mini model for suggest task', () => {
-    expect(selectModel('suggest', models)).toBe('gpt-4o-mini')
-  })
-
-  it('returns mini model for refine task', () => {
-    expect(selectModel('refine', models)).toBe('gpt-4o-mini')
-  })
-
-  it('falls back to availableModels[0] when no match found', () => {
-    const onlyLargeModels = [largeModel]
-    // suggest wants mini, but only large available — fallback to first
-    expect(selectModel('suggest', onlyLargeModels)).toBe('gpt-4.1')
-  })
-
-  it('falls back to empty string when availableModels is empty', () => {
-    expect(selectModel('generate', [])).toBe('')
-  })
-
-  it('respects override routing table', () => {
-    const customTable: ModelRoutingTable = {
-      ...DEFAULT_ROUTING_TABLE,
-      suggest: 'large',
-    }
-    expect(selectModel('suggest', models, customTable)).toBe('gpt-4.1')
-  })
-
-  it('uses DEFAULT_ROUTING_TABLE when no custom table provided', () => {
-    expect(selectModel('generate', models)).toBe(selectModel('generate', models, DEFAULT_ROUTING_TABLE))
+  it('returns null when configId is empty string', () => {
+    expect(resolveTaskConfig(mockConfigs, '', 'generate')).toBeNull()
   })
 })
 
-describe('DEFAULT_ROUTING_TABLE', () => {
-  it('maps generate to large', () => {
-    expect(DEFAULT_ROUTING_TABLE.generate).toBe('large')
+// ─────────────────────────────────────────────────────────────────────────────
+// resolveModelId
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('resolveModelId', () => {
+  it('returns correct modelId for quality/generate', () => {
+    expect(resolveModelId(mockConfigs, 'quality', 'generate')).toBe('openai/gpt-4o')
   })
 
-  it('maps review to large', () => {
-    expect(DEFAULT_ROUTING_TABLE.review).toBe('large')
+  it('returns correct modelId for quality/review', () => {
+    expect(resolveModelId(mockConfigs, 'quality', 'review')).toBe('openai/gpt-4o')
   })
 
-  it('maps suggest to mini', () => {
-    expect(DEFAULT_ROUTING_TABLE.suggest).toBe('mini')
+  it('returns correct modelId for quality/refine', () => {
+    expect(resolveModelId(mockConfigs, 'quality', 'refine')).toBe('openai/gpt-4o-mini')
   })
 
-  it('maps refine to mini', () => {
-    expect(DEFAULT_ROUTING_TABLE.refine).toBe('mini')
+  it('returns correct modelId for quality/suggest', () => {
+    expect(resolveModelId(mockConfigs, 'quality', 'suggest')).toBe('openai/gpt-4o-mini')
+  })
+
+  it('returns correct modelId for intermediate/generate', () => {
+    expect(resolveModelId(mockConfigs, 'intermediate', 'generate')).toBe('openai/gpt-4.1')
+  })
+
+  it('returns correct modelId for fast/refine', () => {
+    expect(resolveModelId(mockConfigs, 'fast', 'refine')).toBe('openai/gpt-4.1-nano')
+  })
+
+  it('falls back to empty string for unknown configId', () => {
+    expect(resolveModelId(mockConfigs, 'nonexistent', 'generate')).toBe('')
+  })
+
+  it('falls back to empty string for empty configs array', () => {
+    expect(resolveModelId([], 'quality', 'generate')).toBe('')
   })
 })
 
-describe('Story 6.2 - Routing Table Override & Integration', () => {
-  // Catalog with exactly one large and one mini model
-  const largeModel: ModelEntry = { id: 'gpt-4.1', name: 'GPT-4.1', publisher: 'OpenAI' }
-  const miniModel: ModelEntry = { id: 'gpt-4o-mini', name: 'GPT-4o Mini', publisher: 'OpenAI' }
-  const catalog: ModelEntry[] = [largeModel, miniModel]
+// ─────────────────────────────────────────────────────────────────────────────
+// resolveTokenLimit
+// ─────────────────────────────────────────────────────────────────────────────
 
-  // AC #5: DEFAULT_ROUTING_TABLE exported and matches exact AC values
-  describe('DEFAULT_ROUTING_TABLE export (AC #5)', () => {
-    it('is exported as a named export', () => {
-      expect(DEFAULT_ROUTING_TABLE).toBeDefined()
-    })
-
-    it('generate maps to "large" (AC #1)', () => {
-      expect(DEFAULT_ROUTING_TABLE.generate).toBe('large')
-    })
-
-    it('review maps to "large" (AC #2)', () => {
-      expect(DEFAULT_ROUTING_TABLE.review).toBe('large')
-    })
-
-    it('suggest maps to "mini" (AC #3)', () => {
-      expect(DEFAULT_ROUTING_TABLE.suggest).toBe('mini')
-    })
-
-    it('refine maps to "mini" (AC #4)', () => {
-      expect(DEFAULT_ROUTING_TABLE.refine).toBe('mini')
-    })
-
-    it('contains exactly the four expected task keys', () => {
-      expect(Object.keys(DEFAULT_ROUTING_TABLE).sort()).toEqual(['generate', 'refine', 'review', 'suggest'])
-    })
+describe('resolveTokenLimit', () => {
+  it('returns correct tokenLimit for quality/generate (128000)', () => {
+    expect(resolveTokenLimit(mockConfigs, 'quality', 'generate')).toBe(128000)
   })
 
-  // AC #5: override via custom routing table passed to selectModel
-  describe('custom routing table override (AC #5)', () => {
-    it('overrides suggest → large when custom table specifies large', () => {
-      const customTable: ModelRoutingTable = {
-        ...DEFAULT_ROUTING_TABLE,
-        suggest: 'large',
-      }
-      expect(selectModel('suggest', catalog, customTable)).toBe('gpt-4.1')
-    })
-
-    it('overrides refine → large when custom table specifies large', () => {
-      const customTable: ModelRoutingTable = {
-        ...DEFAULT_ROUTING_TABLE,
-        refine: 'large',
-      }
-      expect(selectModel('refine', catalog, customTable)).toBe('gpt-4.1')
-    })
-
-    it('default routing table is unaffected by a custom table passed to a call', () => {
-      const customTable: ModelRoutingTable = { ...DEFAULT_ROUTING_TABLE, suggest: 'large' }
-      // call with override
-      selectModel('suggest', catalog, customTable)
-      // DEFAULT_ROUTING_TABLE must still map suggest → mini
-      expect(DEFAULT_ROUTING_TABLE.suggest).toBe('mini')
-    })
+  it('returns correct tokenLimit for quality/refine (128000)', () => {
+    expect(resolveTokenLimit(mockConfigs, 'quality', 'refine')).toBe(128000)
   })
 
-  // AC #1–#4: integration smoke tests — given one large + one mini in catalog
-  describe('integration smoke tests (AC #1–#4)', () => {
-    it('selectModel("generate", catalog) → large model id (AC #1)', () => {
-      expect(selectModel('generate', catalog)).toBe('gpt-4.1')
-    })
+  it('returns correct tokenLimit for intermediate/generate (32000)', () => {
+    expect(resolveTokenLimit(mockConfigs, 'intermediate', 'generate')).toBe(32000)
+  })
 
-    it('selectModel("review", catalog) → large model id (AC #2)', () => {
-      expect(selectModel('review', catalog)).toBe('gpt-4.1')
-    })
+  it('returns correct tokenLimit for fast/generate (8000)', () => {
+    expect(resolveTokenLimit(mockConfigs, 'fast', 'generate')).toBe(8000)
+  })
 
-    it('selectModel("suggest", catalog) → mini model id (AC #3)', () => {
-      expect(selectModel('suggest', catalog)).toBe('gpt-4o-mini')
-    })
+  it('returns correct tokenLimit for fast/refine (8000)', () => {
+    expect(resolveTokenLimit(mockConfigs, 'fast', 'refine')).toBe(8000)
+  })
 
-    it('selectModel("refine", catalog) → mini model id (AC #4)', () => {
-      expect(selectModel('refine', catalog)).toBe('gpt-4o-mini')
-    })
+  it('falls back to DEFAULT_TOKEN_LIMIT for unknown configId', () => {
+    expect(resolveTokenLimit(mockConfigs, 'nonexistent', 'generate')).toBe(DEFAULT_TOKEN_LIMIT)
+  })
+
+  it('falls back to DEFAULT_TOKEN_LIMIT for empty configs array', () => {
+    expect(resolveTokenLimit([], 'quality', 'generate')).toBe(DEFAULT_TOKEN_LIMIT)
+  })
+
+  it('DEFAULT_TOKEN_LIMIT constant is 8000', () => {
+    expect(DEFAULT_TOKEN_LIMIT).toBe(8000)
   })
 })

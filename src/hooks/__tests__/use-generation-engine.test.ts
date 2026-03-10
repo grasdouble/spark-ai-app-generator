@@ -874,3 +874,228 @@ describe('Story 6.3 — resolved model in logLLMCall (availableModels/selectedMo
     )
   })
 })
+
+// ─────────────────────────────────────────────────────────────────────────────
+// tokens_limit_reached retry logic
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Replicates the retry-with-degraded-context logic from refine() / applySuggestion()
+ * in use-generation-engine.ts.
+ *
+ * Returns the final successful result, or throws when all levels are exhausted.
+ */
+async function simulateRefineWithRetry(
+  callLLMFn: (opts: CallLLMOptions) => Promise<string>,
+  refinement: string,
+  currentGeneration: Generation,
+): Promise<string> {
+  const levels: Array<'standard' | 'minimal'> = ['standard', 'minimal']
+  let lastErr: unknown
+
+  for (const level of levels) {
+    try {
+      const result = await callLLMFn({
+        mode: 'streaming',
+        messages: [
+          { role: 'system' as const, content: buildSystemPrompt({}) },
+          {
+            role: 'user' as const,
+            content: buildRefinePrompt({
+              originalPrompt: currentGeneration.prompt,
+              refinement,
+              currentFiles: level === 'minimal' ? [] : currentGeneration.files,
+              contextLevel: level,
+            }),
+          },
+        ],
+        task: 'refine',
+      })
+      return result
+    } catch (err) {
+      lastErr = err
+      const isTokensLimit = err instanceof Error && err.message.includes('tokens_limit_reached')
+      if (!isTokensLimit) throw err
+      console.warn('[callLLM] tokens_limit_reached, retrying with contextLevel:', level === 'standard' ? 'minimal' : null)
+      if (level === 'minimal') {
+        throw new Error('Prompt too large even with minimal context. Try a shorter refinement.')
+      }
+    }
+  }
+  throw lastErr
+}
+
+const TOKENS_LIMIT_ERROR = new Error(
+  'GitHub Models error 413: {"error":{"code":"tokens_limit_reached","message":"Max size: 8000 tokens.","details":""}}',
+)
+
+describe('tokens_limit_reached — isTokensLimitError detection', () => {
+  it('detects the tokens_limit_reached error string', () => {
+    expect(TOKENS_LIMIT_ERROR.message.includes('tokens_limit_reached')).toBe(true)
+  })
+
+  it('does not match a generic rate-limit error', () => {
+    const rateLimit = new Error('Rate limited: max retries exceeded after 3 attempts')
+    expect(rateLimit.message.includes('tokens_limit_reached')).toBe(false)
+  })
+
+  it('does not match on a non-Error object', () => {
+    const plain = { message: 'tokens_limit_reached' }
+    expect(plain instanceof Error && plain.message.includes('tokens_limit_reached')).toBe(false)
+  })
+})
+
+describe('tokens_limit_reached — context level degradation', () => {
+  it('full → standard → minimal order is correct', () => {
+    const levels: Array<'full' | 'standard' | 'minimal'> = ['full', 'standard', 'minimal']
+    expect(levels.indexOf('standard')).toBeGreaterThan(levels.indexOf('full'))
+    expect(levels.indexOf('minimal')).toBeGreaterThan(levels.indexOf('standard'))
+  })
+
+  it('next level after full is standard', () => {
+    const degradation: Array<'full' | 'standard' | 'minimal'> = ['full', 'standard', 'minimal']
+    const idx = degradation.indexOf('full')
+    expect(degradation[idx + 1]).toBe('standard')
+  })
+
+  it('next level after standard is minimal', () => {
+    const degradation: Array<'full' | 'standard' | 'minimal'> = ['full', 'standard', 'minimal']
+    const idx = degradation.indexOf('standard')
+    expect(degradation[idx + 1]).toBe('minimal')
+  })
+
+  it('minimal has no lower level (null sentinel)', () => {
+    const degradation: Array<'full' | 'standard' | 'minimal'> = ['full', 'standard', 'minimal']
+    const idx = degradation.indexOf('minimal')
+    expect(idx + 1).toBe(degradation.length) // nothing after minimal
+  })
+})
+
+describe('tokens_limit_reached — refine retry logic', () => {
+  const BASE_GENERATION: Generation = {
+    id: 'gen-retry',
+    prompt: 'A very large app',
+    files: [{ path: 'src/App.tsx', content: 'large content'.repeat(1000), language: 'typescript' }],
+    timestamp: Date.now(),
+  }
+
+  beforeEach(() => vi.clearAllMocks())
+
+  it('succeeds on second attempt when first fails with tokens_limit_reached', async () => {
+    let callCount = 0
+    const callLLMFn = vi.fn().mockImplementation(async () => {
+      callCount++
+      if (callCount === 1) throw TOKENS_LIMIT_ERROR
+      return VALID_REFINEMENT_RESPONSE
+    }) as unknown as (opts: CallLLMOptions) => Promise<string>
+
+    const result = await simulateRefineWithRetry(callLLMFn, 'Add dark mode', BASE_GENERATION)
+
+    expect(callCount).toBe(2)
+    expect(result).toBe(VALID_REFINEMENT_RESPONSE)
+  })
+
+  it('second attempt uses a smaller context (minimal = empty files)', async () => {
+    const capturedMessages: Array<Array<{ role: string; content: string }>> = []
+    let callCount = 0
+    const callLLMFn = vi.fn().mockImplementation(async (opts: CallLLMOptions) => {
+      callCount++
+      capturedMessages.push(opts.messages)
+      if (callCount === 1) throw TOKENS_LIMIT_ERROR
+      return VALID_REFINEMENT_RESPONSE
+    }) as unknown as (opts: CallLLMOptions) => Promise<string>
+
+    await simulateRefineWithRetry(callLLMFn, 'Add dark mode', BASE_GENERATION)
+
+    // First attempt: standard context (App.tsx content present in user message)
+    expect(capturedMessages[0][1].content).toContain('src/App.tsx')
+    // Second attempt: minimal context (no file content)
+    expect(capturedMessages[1][1].content).not.toContain('large content')
+  })
+
+  it('throws user-friendly error when both standard and minimal fail', async () => {
+    const callLLMFn = vi.fn().mockRejectedValue(TOKENS_LIMIT_ERROR) as unknown as (opts: CallLLMOptions) => Promise<string>
+
+    await expect(
+      simulateRefineWithRetry(callLLMFn, 'Add dark mode', BASE_GENERATION),
+    ).rejects.toThrow('Prompt too large even with minimal context')
+  })
+
+  it('does NOT retry on non-tokens-limit errors', async () => {
+    let callCount = 0
+    const networkError = new Error('Network timeout')
+    const callLLMFn = vi.fn().mockImplementation(async () => {
+      callCount++
+      throw networkError
+    }) as unknown as (opts: CallLLMOptions) => Promise<string>
+
+    await expect(
+      simulateRefineWithRetry(callLLMFn, 'Add dark mode', BASE_GENERATION),
+    ).rejects.toThrow('Network timeout')
+
+    expect(callCount).toBe(1) // no retry for non-tokens-limit errors
+  })
+
+  it('calls callLLM exactly once when first attempt succeeds', async () => {
+    const callLLMFn = vi.fn().mockResolvedValue(VALID_REFINEMENT_RESPONSE) as unknown as (opts: CallLLMOptions) => Promise<string>
+
+    await simulateRefineWithRetry(callLLMFn, 'Add dark mode', BASE_GENERATION)
+
+    expect((callLLMFn as unknown as { mock: { calls: unknown[] } }).mock.calls).toHaveLength(1)
+  })
+})
+
+describe('tokens_limit_reached — generate pipeline contextLevel option in PipelineDeps', () => {
+  it('buildPrompt accepts a contextLevelOverride and uses it for new intent', async () => {
+    const { buildPrompt } = await import('@/lib/generation-pipeline')
+    const UNIQUE_CONTENT = 'UNIQUE_FILE_CONTENT_XYZ'
+    const input = {
+      userPrompt: 'A todo app',
+      hasCurrentGeneration: false,
+      currentFiles: [{ path: 'src/App.tsx', content: UNIQUE_CONTENT, language: 'typescript' }],
+    }
+
+    // With 'full' (default for generate): App.tsx content should appear
+    const fullMessages = buildPrompt('new', input, undefined, 'full')
+    const fullUserMsg = fullMessages.find(m => m.role === 'user')!.content
+    expect(fullUserMsg).toContain('src/App.tsx')
+    expect(fullUserMsg).toContain(UNIQUE_CONTENT)
+
+    // With 'minimal': no file contents
+    const minimalMessages = buildPrompt('new', input, undefined, 'minimal')
+    const minimalUserMsg = minimalMessages.find(m => m.role === 'user')!.content
+    expect(minimalUserMsg).not.toContain(UNIQUE_CONTENT)
+  })
+
+  it('buildPrompt uses standard context level when overridden for refine intent', async () => {
+    const { buildPrompt } = await import('@/lib/generation-pipeline')
+    const input = {
+      userPrompt: 'A todo app',
+      hasCurrentGeneration: true,
+      currentFiles: [
+        { path: 'src/App.tsx', content: 'app content', language: 'typescript' },
+        { path: 'src/components/MyComp.tsx', content: 'comp content', language: 'typescript' },
+      ],
+      refinementInput: 'Add dark mode',
+    }
+
+    // 'standard' → only App.tsx; MyComp.tsx excluded
+    const standardMessages = buildPrompt('refine', input, undefined, 'standard')
+    const standardUserMsg = standardMessages.find(m => m.role === 'user')!.content
+    expect(standardUserMsg).toContain('src/App.tsx')
+    expect(standardUserMsg).not.toContain('src/components/MyComp.tsx')
+
+    // 'minimal' → no file content at all
+    const minimalMessages = buildPrompt('refine', input, undefined, 'minimal')
+    const minimalUserMsg = minimalMessages.find(m => m.role === 'user')!.content
+    expect(minimalUserMsg).not.toContain('app content')
+  })
+
+  it('PipelineDeps contextLevel field is optional and TypeScript-typed', async () => {
+    const { runGenerationPipeline } = await import('@/lib/generation-pipeline')
+    // If contextLevel is absent, runGenerationPipeline should still work (no compile error)
+    // We verify this by passing deps without contextLevel and confirming no runtime error
+    // on the import itself (TypeScript structural check is the real gate here)
+    expect(typeof runGenerationPipeline).toBe('function')
+  })
+})

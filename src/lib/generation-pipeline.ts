@@ -45,6 +45,8 @@ export interface PipelineDeps {
   templateFiles: TemplateFile[]
   onPreviewReady: (files: TemplateFile[]) => void
   templateManifest?: import('@/lib/template-loader').TemplateManifest
+  /** Override the context level used when building the prompt. Defaults to intent-derived level. */
+  contextLevel?: import('@/lib/prompt-builders').ContextLevel
 }
 
 /** Result returned from runGenerationPipeline. */
@@ -97,11 +99,12 @@ export function buildPrompt(
   intent: PipelineIntent,
   input: PipelineInput,
   templateManifest?: import('@/lib/template-loader').TemplateManifest,
+  contextLevelOverride?: import('@/lib/prompt-builders').ContextLevel,
 ): Array<{ role: 'system' | 'user' | 'assistant'; content: string }> {
   const systemPrompt = buildSystemPrompt({ templateManifest })
 
   if (intent === 'new') {
-    const contextLevel = selectContextLevel('generate')
+    const contextLevel = contextLevelOverride ?? selectContextLevel('generate')
     const contextFiles = selectContextFiles(contextLevel, input.currentFiles ?? [])
     return [
       { role: 'system', content: systemPrompt },
@@ -132,7 +135,7 @@ export function buildPrompt(
   }
 
   // intent === 'refine'
-  const contextLevel = selectContextLevel('refine')
+  const contextLevel = contextLevelOverride ?? selectContextLevel('refine')
   const contextFiles = selectContextFiles(contextLevel, input.currentFiles ?? [])
   return [
     { role: 'system' as const, content: buildSystemPrompt({ templateManifest, outputFormat: 'none' }) },
@@ -244,7 +247,7 @@ export async function runGenerationPipeline(
   deps: PipelineDeps,
 ): Promise<PipelineResult> {
   const intent = classifyIntent(input.userPrompt, input.hasCurrentGeneration)
-  const messages = buildPrompt(intent, input, deps.templateManifest)
+  const messages = buildPrompt(intent, input, deps.templateManifest, deps.contextLevel)
   const raw = await deps.callLLM({ messages, mode: intent === 'suggest' ? 'json' : 'streaming' })
   const parsedFiles = parseOutput(raw, intent)
   const validation = validateOutput(parsedFiles)

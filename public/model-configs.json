@@ -1,0 +1,35 @@
+[
+  {
+    "id": "quality",
+    "name": "Quality",
+    "description": "Best output quality — gpt-4o family",
+    "tasks": {
+      "generate": { "modelId": "openai/gpt-4o",      "tokenLimit": 8000 },
+      "review":   { "modelId": "openai/gpt-4o",      "tokenLimit": 8000 },
+      "refine":   { "modelId": "openai/gpt-4o-mini", "tokenLimit": 8000 },
+      "suggest":  { "modelId": "openai/gpt-4o-mini", "tokenLimit": 8000 }
+    }
+  },
+  {
+    "id": "intermediate",
+    "name": "Intermediate",
+    "description": "Balanced quality and speed — gpt-4.1 family",
+    "tasks": {
+      "generate": { "modelId": "openai/gpt-4.1",      "tokenLimit": 8000 },
+      "review":   { "modelId": "openai/gpt-4.1",      "tokenLimit": 8000 },
+      "refine":   { "modelId": "openai/gpt-4.1-mini", "tokenLimit": 8000 },
+      "suggest":  { "modelId": "openai/gpt-4.1-mini", "tokenLimit": 8000 }
+    }
+  },
+  {
+    "id": "fast",
+    "name": "Fast",
+    "description": "Low latency and cost — nano/mini models, smaller context",
+    "tasks": {
+      "generate": { "modelId": "openai/gpt-4.1-mini", "tokenLimit": 8000 },
+      "review":   { "modelId": "openai/gpt-4.1-mini", "tokenLimit": 8000 },
+      "refine":   { "modelId": "openai/gpt-4.1-nano", "tokenLimit": 8000 },
+      "suggest":  { "modelId": "openai/gpt-4.1-nano", "tokenLimit": 8000 }
+    }
+  }
+]

@@ -15,14 +15,43 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import type { Generation, Suggestion, CallLLMOptions } from '@/types'
 import type { TemplateFile, TemplateManifest } from '@/lib/template-loader'
-import { buildSystemPrompt, buildRefinePrompt, selectContextLevel, selectContextFiles } from '@/lib/prompt-builders'
+import { buildSystemPrompt, buildRefinePrompt, buildGeneratePrompt, selectContextLevel, selectContextFiles } from '@/lib/prompt-builders'
+import type { ContextLevel } from '@/lib/prompt-builders'
+import { estimateMessagesTokens, chooseContextLevel } from '@/lib/token-estimator'
 import { parseRefinementOutput } from '@/lib/response-parser'
 import { reviewGeneratedFiles } from '@/lib/code-reviewer'
 import { validateOutput } from '@/lib/output-validator'
 import { logLLMCall, measureLLMCall } from '@/lib/observability'
 import { runGenerationPipeline } from '@/lib/generation-pipeline'
-import { selectModel } from '@/lib/model-router'
-import type { ModelEntry } from '@/lib/model-router'
+import type { ModelConfig, TaskType } from '@/lib/model-router'
+import { resolveModelId, resolveTokenLimit } from '@/lib/model-router'
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Token-limit error detection helper
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Returns true when the thrown error is a `tokens_limit_reached` API response.
+ * The error message is set by callLLM in App.tsx:
+ *   `GitHub Models error 413: {"error":{"code":"tokens_limit_reached",...}}`
+ */
+function isTokensLimitError(err: unknown): boolean {
+  return err instanceof Error && err.message.includes('tokens_limit_reached')
+}
+
+/** Degradation order: full → standard → minimal */
+const CONTEXT_LEVEL_DEGRADATION: ContextLevel[] = ['full', 'standard', 'minimal']
+
+/**
+ * Returns the next (lower) context level in the degradation order,
+ * or null if we are already at 'minimal'.
+ */
+function degradeContextLevel(current: ContextLevel): ContextLevel | null {
+  const idx = CONTEXT_LEVEL_DEGRADATION.indexOf(current)
+  return idx < CONTEXT_LEVEL_DEGRADATION.length - 1
+    ? CONTEXT_LEVEL_DEGRADATION[idx + 1]
+    : null
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Public interfaces
@@ -33,8 +62,8 @@ export interface UseGenerationEngineOptions {
   templateFiles: TemplateFile[]
   templateManifest?: TemplateManifest
   onGenerationSaved: (generation: Generation) => void
-  availableModels?: ModelEntry[]
-  selectedModel?: string
+  modelConfigs?: ModelConfig[]
+  selectedConfigId?: string
 }
 
 export interface UseGenerationEngineReturn {
@@ -56,8 +85,8 @@ export function useGenerationEngine({
   templateFiles,
   templateManifest,
   onGenerationSaved,
-  availableModels = [],
-  selectedModel = '',
+  modelConfigs = [],
+  selectedConfigId = '',
 }: UseGenerationEngineOptions): UseGenerationEngineReturn {
   const [isGenerating, setIsGenerating] = useState(false)
   const [streamingContent, setStreamingContent] = useState('')
@@ -96,7 +125,35 @@ export function useGenerationEngine({
     setStreamingContent('')
 
     try {
-      // Story 5.3: delegate to runGenerationPipeline for intent classification + pipeline orchestration
+      // Story 5.3: delegate to runGenerationPipeline for intent classification + pipeline orchestration.
+      // Option D: proactively estimate tokens at 'full' level to choose the best starting contextLevel.
+      // Option C retry loop below remains as a safety net for unexpected overages.
+      const probeGenerateMessages = [
+        { role: 'system' as const, content: buildSystemPrompt({ templateManifest }) },
+        {
+          role: 'user' as const,
+          content: buildGeneratePrompt({
+            userRequest: prompt,
+            contextFiles: selectContextFiles('full', templateFiles),
+            contextLevel: 'full',
+          }),
+        },
+      ]
+      const estimatedGenerateTokens = estimateMessagesTokens(probeGenerateMessages)
+      const generateModelLimit = resolveTokenLimit(modelConfigs, selectedConfigId, 'generate')
+      let generateContextLevel: ContextLevel = chooseContextLevel(estimatedGenerateTokens, generateModelLimit)
+      if (generateContextLevel !== 'full') {
+        console.info(
+          '[token-estimator] proactive contextLevel:',
+          generateContextLevel,
+          '(estimated:',
+          estimatedGenerateTokens,
+          'tokens, limit:',
+          generateModelLimit,
+          ')',
+        )
+      }
+
       const pipelineCallLLM = async (options: import('@/types').CallLLMOptions): Promise<string> => {
         const stopGenerate = measureLLMCall()
         const promptLengthChars = options.messages.reduce((sum, m) => sum + (m.content?.length ?? 0), 0)
@@ -119,7 +176,7 @@ export function useGenerationEngine({
           throw err
         } finally {
           logLLMCall({
-            model: selectedModel || selectModel('generate', availableModels),
+            model: resolveModelId(modelConfigs, selectedConfigId, 'generate'),
             task: 'generate',
             promptLengthChars,
             responseLengthChars: result.length,
@@ -134,25 +191,47 @@ export function useGenerationEngine({
         setCurrentGeneration(prev => prev ? { ...prev, files } : null)
       }
 
-      const { files: mergedFiles, validation } = await runGenerationPipeline(
-        {
-          userPrompt: prompt,
-          hasCurrentGeneration: currentGeneration !== null, // enables correct intent classification for suggest/refine prompts
-          currentFiles: templateFiles,
-        },
-        {
-          callLLM: pipelineCallLLM,
-          templateFiles,
-          onPreviewReady,
-          templateManifest,
-        },
-      )
+      // Option C retry loop: full → standard → minimal on tokens_limit_reached (safety net)
+      let pipelineResult: Awaited<ReturnType<typeof runGenerationPipeline>> | null = null
+      while (true) {
+        try {
+          pipelineResult = await runGenerationPipeline(
+            {
+              userPrompt: prompt,
+              hasCurrentGeneration: currentGeneration !== null,
+              currentFiles: templateFiles,
+            },
+            {
+              callLLM: pipelineCallLLM,
+              templateFiles,
+              onPreviewReady,
+              templateManifest,
+              contextLevel: generateContextLevel,
+            },
+          )
+          break
+        } catch (err) {
+          if (isTokensLimitError(err)) {
+            const nextLevel = degradeContextLevel(generateContextLevel)
+            if (nextLevel === null) {
+              throw new Error('Prompt too large even with minimal context. Try a shorter description.')
+            }
+            console.warn('[callLLM] tokens_limit_reached, retrying with contextLevel:', nextLevel)
+            generateContextLevel = nextLevel
+            // continue retry loop with reduced context
+          } else {
+            throw err
+          }
+        }
+      }
+
+      const { files: mergedFiles, validation } = pipelineResult!
 
       setStreamingContent('')
 
       // AC #3: log filesGenerated count post-parse
       logLLMCall({
-        model: selectedModel || selectModel('generate', availableModels),
+        model: resolveModelId(modelConfigs, selectedConfigId, 'generate'),
         task: 'generate',
         promptLengthChars: 0,
         responseLengthChars: 0,
@@ -222,51 +301,100 @@ export function useGenerationEngine({
     setIsGenerating(true)
 
     try {
-      // Story 3.4: use context level 'standard' for refinement (App.tsx + index.css only)
-      const contextLevel = selectContextLevel('refine')
-      const contextFiles = selectContextFiles(contextLevel, currentGeneration.files)
+      // Story 3.4: use context level 'standard' for refinement (App.tsx + index.css only).
+      // Option D: proactively estimate tokens at 'full' level to choose the best starting contextLevel.
+      // Option C retry loop below remains as a safety net for unexpected overages.
+      const probeRefineMessages = [
+        { role: 'system' as const, content: buildSystemPrompt({ templateManifest, outputFormat: 'none' }) },
+        {
+          role: 'user' as const,
+          content: buildRefinePrompt({
+            originalPrompt: currentGeneration.prompt,
+            refinement,
+            currentFiles: selectContextFiles('full', currentGeneration.files),
+            contextLevel: 'full',
+          }),
+        },
+      ]
+      const estimatedRefineTokens = estimateMessagesTokens(probeRefineMessages)
+      const refineModelLimit = resolveTokenLimit(modelConfigs, selectedConfigId, 'refine')
+      let contextLevel = chooseContextLevel(estimatedRefineTokens, refineModelLimit)
+      if (contextLevel !== selectContextLevel('refine')) {
+        console.info(
+          '[token-estimator] proactive contextLevel:',
+          contextLevel,
+          '(estimated:',
+          estimatedRefineTokens,
+          'tokens, limit:',
+          refineModelLimit,
+          ')',
+        )
+      }
 
-      const refineMessages = [
-          // outputFormat: 'none' — the refine user prompt already defines the JSON structure
-          // ({ "changes": [...] }). Omitting OUTPUT_FORMAT_RULES avoids contradicting it.
-          { role: 'system' as const, content: buildSystemPrompt({ templateManifest, outputFormat: 'none' }) },
-          {
-            role: 'user' as const,
-            content: buildRefinePrompt({
-              originalPrompt: currentGeneration.prompt,
-              refinement,
-              currentFiles: contextFiles,
-              contextLevel,
-            }),
-          },
-        ]
-      const refineLengthChars = refineMessages.reduce((sum, m) => sum + (m.content?.length ?? 0), 0)
-
-      setStreamingContent('')
-      const stopRefine = measureLLMCall()
       let refineResult = ''
-      let refineError: string | undefined
-      try {
-        refineResult = await callLLM({
-          mode: 'streaming',
-          messages: refineMessages,
-          task: 'refine',
-          onChunk: partial => {
-            setStreamingContent(partial)
-          },
-        })
-      } catch (err) {
-        refineError = err instanceof Error ? err.message : String(err)
-        throw err
-      } finally {
-        logLLMCall({
-          model: selectedModel || selectModel('refine', availableModels),
-          task: 'refine',
-          promptLengthChars: refineLengthChars,
-          responseLengthChars: refineResult.length,
-          durationMs: stopRefine(),
-          error: refineError,
-        })
+      let refineLengthChars = 0
+      while (true) {
+        const contextFiles = selectContextFiles(contextLevel, currentGeneration.files)
+
+        const refineMessages = [
+            // outputFormat: 'none' — the refine user prompt already defines the JSON structure
+            // ({ "changes": [...] }). Omitting OUTPUT_FORMAT_RULES avoids contradicting it.
+            { role: 'system' as const, content: buildSystemPrompt({ templateManifest, outputFormat: 'none' }) },
+            {
+              role: 'user' as const,
+              content: buildRefinePrompt({
+                originalPrompt: currentGeneration.prompt,
+                refinement,
+                currentFiles: contextFiles,
+                contextLevel,
+              }),
+            },
+          ]
+        refineLengthChars = refineMessages.reduce((sum, m) => sum + (m.content?.length ?? 0), 0)
+
+        setStreamingContent('')
+        const stopRefine = measureLLMCall()
+        let refineError: string | undefined
+        try {
+          refineResult = await callLLM({
+            mode: 'streaming',
+            messages: refineMessages,
+            task: 'refine',
+            onChunk: partial => {
+              setStreamingContent(partial)
+            },
+          })
+          logLLMCall({
+            model: resolveModelId(modelConfigs, selectedConfigId, 'refine'),
+            task: 'refine',
+            promptLengthChars: refineLengthChars,
+            responseLengthChars: refineResult.length,
+            durationMs: stopRefine(),
+            error: refineError,
+          })
+          break
+        } catch (err) {
+          refineError = err instanceof Error ? err.message : String(err)
+          logLLMCall({
+            model: resolveModelId(modelConfigs, selectedConfigId, 'refine'),
+            task: 'refine',
+            promptLengthChars: refineLengthChars,
+            responseLengthChars: refineResult.length,
+            durationMs: stopRefine(),
+            error: refineError,
+          })
+          if (isTokensLimitError(err)) {
+            const nextLevel = degradeContextLevel(contextLevel)
+            if (nextLevel === null) {
+              throw new Error('Prompt too large even with minimal context. Try a shorter refinement.')
+            }
+            console.warn('[callLLM] tokens_limit_reached, retrying with contextLevel:', nextLevel)
+            contextLevel = nextLevel
+            // continue retry loop with reduced context
+          } else {
+            throw err
+          }
+        }
       }
       setStreamingContent('')
 
@@ -321,7 +449,14 @@ export function useGenerationEngine({
       toast.success('Refinement applied!')
     } catch (error) {
       console.error('Refinement error:', error)
-      toast.error('Failed to apply refinement')
+      const msg = error instanceof Error ? error.message : 'Failed to apply refinement'
+      // Surface the "prompt too large" message directly; otherwise use a generic message
+      const userMsg = isTokensLimitError(error)
+        ? 'Prompt too large even with minimal context. Try a shorter refinement.'
+        : msg.startsWith('Prompt too large')
+          ? msg
+          : 'Failed to apply refinement'
+      toast.error(userMsg)
     } finally {
       setIsGenerating(false)
     }
@@ -338,51 +473,101 @@ export function useGenerationEngine({
     const newPrompt = `${currentGeneration.prompt}\n\nImprovement: ${suggestion.title} - ${suggestion.description}`
 
     try {
-      // Story 3.4: applySuggestion is a refinement operation — use 'standard' context level
-      const contextLevel = selectContextLevel('refine')
-      const contextFiles = selectContextFiles(contextLevel, currentGeneration.files)
+      // Story 3.4: applySuggestion is a refinement operation — use 'standard' context level.
+      // Option D: proactively estimate tokens at 'full' level to choose the best starting contextLevel.
+      // Option C retry loop below remains as a safety net for unexpected overages.
+      const refinementText = `${suggestion.title} - ${suggestion.description}`
+      const probeApplyMessages = [
+        { role: 'system' as const, content: buildSystemPrompt({ templateManifest, outputFormat: 'none' }) },
+        {
+          role: 'user' as const,
+          content: buildRefinePrompt({
+            originalPrompt: currentGeneration.prompt,
+            refinement: refinementText,
+            currentFiles: selectContextFiles('full', currentGeneration.files),
+            contextLevel: 'full',
+          }),
+        },
+      ]
+      const estimatedApplyTokens = estimateMessagesTokens(probeApplyMessages)
+      const applyModelLimit = resolveTokenLimit(modelConfigs, selectedConfigId, 'refine')
+      let contextLevel = chooseContextLevel(estimatedApplyTokens, applyModelLimit)
+      if (contextLevel !== selectContextLevel('refine')) {
+        console.info(
+          '[token-estimator] proactive contextLevel:',
+          contextLevel,
+          '(estimated:',
+          estimatedApplyTokens,
+          'tokens, limit:',
+          applyModelLimit,
+          ')',
+        )
+      }
 
-      const applyMessages = [
-          // outputFormat: 'none' — the refine user prompt already defines the JSON structure
-          // ({ "changes": [...] }). Omitting OUTPUT_FORMAT_RULES avoids contradicting it.
-          { role: 'system' as const, content: buildSystemPrompt({ templateManifest, outputFormat: 'none' }) },
-          {
-            role: 'user' as const,
-            content: buildRefinePrompt({
-              originalPrompt: currentGeneration.prompt,
-              refinement: `${suggestion.title} - ${suggestion.description}`,
-              currentFiles: contextFiles,
-              contextLevel,
-            }),
-          },
-        ]
-      const applyLengthChars = applyMessages.reduce((sum, m) => sum + (m.content?.length ?? 0), 0)
-
-      setStreamingContent('')
-      const stopApply = measureLLMCall()
       let applyResult = ''
-      let applyError: string | undefined
-      try {
-        applyResult = await callLLM({
-          mode: 'streaming',
-          messages: applyMessages,
-          task: 'refine',
-          onChunk: partial => {
-            setStreamingContent(partial)
-          },
-        })
-      } catch (err) {
-        applyError = err instanceof Error ? err.message : String(err)
-        throw err
-      } finally {
-        logLLMCall({
-          model: selectedModel || selectModel('refine', availableModels),
-          task: 'refine',
-          promptLengthChars: applyLengthChars,
-          responseLengthChars: applyResult.length,
-          durationMs: stopApply(),
-          error: applyError,
-        })
+      let applyLengthChars = 0
+      while (true) {
+        const contextFiles = selectContextFiles(contextLevel, currentGeneration.files)
+
+        const applyMessages = [
+            // outputFormat: 'none' — the refine user prompt already defines the JSON structure
+            // ({ "changes": [...] }). Omitting OUTPUT_FORMAT_RULES avoids contradicting it.
+            { role: 'system' as const, content: buildSystemPrompt({ templateManifest, outputFormat: 'none' }) },
+            {
+              role: 'user' as const,
+              content: buildRefinePrompt({
+                originalPrompt: currentGeneration.prompt,
+                refinement: refinementText,
+                currentFiles: contextFiles,
+                contextLevel,
+              }),
+            },
+          ]
+        applyLengthChars = applyMessages.reduce((sum, m) => sum + (m.content?.length ?? 0), 0)
+
+        setStreamingContent('')
+        const stopApply = measureLLMCall()
+        let applyError: string | undefined
+        try {
+          applyResult = await callLLM({
+            mode: 'streaming',
+            messages: applyMessages,
+            task: 'refine',
+            onChunk: partial => {
+              setStreamingContent(partial)
+            },
+          })
+          logLLMCall({
+            model: resolveModelId(modelConfigs, selectedConfigId, 'refine'),
+            task: 'refine',
+            promptLengthChars: applyLengthChars,
+            responseLengthChars: applyResult.length,
+            durationMs: stopApply(),
+            error: applyError,
+          })
+          break
+        } catch (err) {
+          applyError = err instanceof Error ? err.message : String(err)
+          logLLMCall({
+            model: resolveModelId(modelConfigs, selectedConfigId, 'refine'),
+            task: 'refine',
+            promptLengthChars: applyLengthChars,
+            responseLengthChars: applyResult.length,
+            durationMs: stopApply(),
+            error: applyError,
+          })
+          if (isTokensLimitError(err)) {
+            const nextLevel = degradeContextLevel(contextLevel)
+            if (nextLevel === null) {
+              throw new Error('Prompt too large even with minimal context. Try a shorter improvement.')
+            }
+            console.warn('[callLLM] tokens_limit_reached, retrying with contextLevel:', nextLevel)
+            contextLevel = nextLevel
+            // continue retry loop with reduced context
+          } else {
+            throw err
+          }
+        }
       }
       setStreamingContent('')
       const parsedFiles = parseRefinementOutput(applyResult)
@@ -446,7 +631,13 @@ export function useGenerationEngine({
       toast.success('Improvement applied!')
     } catch (error) {
       console.error('Error applying suggestion:', error)
-      toast.error('Failed to apply improvement')
+      const msg = error instanceof Error ? error.message : 'Failed to apply improvement'
+      const userMsg = isTokensLimitError(error)
+        ? 'Prompt too large even with minimal context. Try a shorter improvement.'
+        : msg.startsWith('Prompt too large')
+          ? msg
+          : 'Failed to apply improvement'
+      toast.error(userMsg)
     } finally {
       setIsGenerating(false)
     }
