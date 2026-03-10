@@ -637,16 +637,13 @@ export default function App() {
                 </div>
               </div>
             )}
-            {currentGeneration?.refinementHistory && currentGeneration.refinementHistory.length > 0 && (
-              <RefinementHistory items={currentGeneration.refinementHistory} />
-            )}
           </div>
         )}
 
         {currentGeneration && (
           <Tabs value={activeTab} onValueChange={setActiveTab}>
             <div className="flex items-center justify-between mb-4">
-              <TabsList className="grid w-full max-w-md grid-cols-3">
+              <TabsList className="grid w-full max-w-2xl grid-cols-4">
                 <TabsTrigger value="code">
                   <Code size={18} weight="duotone" className="mr-2" />
                   Code
@@ -658,6 +655,10 @@ export default function App() {
                 <TabsTrigger value="split">
                   <SplitHorizontal size={18} weight="duotone" className="mr-2" />
                   Split
+                </TabsTrigger>
+                <TabsTrigger value="history">
+                  <ClockCounterClockwise size={18} weight="duotone" className="mr-2" />
+                  History
                 </TabsTrigger>
               </TabsList>
               <Button 
@@ -750,6 +751,10 @@ export default function App() {
                   <LivePreview files={currentGeneration.files} />
                 </Card>
               </div>
+            </TabsContent>
+
+            <TabsContent value="history" className="mt-6">
+              <RefinementHistory items={currentGeneration?.refinementHistory || []} />
             </TabsContent>
           </Tabs>
         )}
