@@ -13,6 +13,7 @@ export interface CodeReviewResult {
   hasErrors: boolean
   issues: CodeReviewIssue[]
   fixedCode?: string
+  reviewSkipped?: boolean
 }
 
 function autoFixCommonSyntaxErrors(code: string, filePath: string): {
@@ -130,7 +131,8 @@ export async function reviewCodeWithLLM(
     return {
       hasErrors: false,
       issues: [],
-      fixedCode: undefined
+      fixedCode: undefined,
+      reviewSkipped: true,
     }
   }
 }
@@ -151,7 +153,7 @@ export async function reviewGeneratedFiles(
   let passNumber = 0
 
   for (passNumber = 1; passNumber <= maxPasses; passNumber++) {
-    console.log(`Starting review pass ${passNumber}/${maxPasses}`)
+    console.debug(`Starting review pass ${passNumber}/${maxPasses}`)
     
     let hadFixesThisPass = false
     const reviewedFiles: Array<{ path: string; content: string; language: string }> = []
@@ -161,7 +163,7 @@ export async function reviewGeneratedFiles(
         const autoFix = autoFixCommonSyntaxErrors(file.content, file.path)
         
         if (autoFix.issues.length > 0) {
-          console.log(`Pass ${passNumber}: Auto-fixed ${autoFix.issues.length} issue(s) in ${file.path}`)
+          console.debug(`Pass ${passNumber}: Auto-fixed ${autoFix.issues.length} issue(s) in ${file.path}`)
           totalIssues += autoFix.issues.length
           fixedFiles.add(file.path)
           hadFixesThisPass = true
@@ -171,7 +173,7 @@ export async function reviewGeneratedFiles(
         const review = await reviewCodeWithLLM(codeToReview, file.path, callLLM)
         
         if (review.hasErrors && review.fixedCode) {
-          console.log(`Pass ${passNumber}: LLM fixed ${review.issues.length} additional issue(s) in ${file.path}`)
+          console.debug(`Pass ${passNumber}: LLM fixed ${review.issues.length} additional issue(s) in ${file.path}`)
           reviewedFiles.push({
             ...file,
             content: review.fixedCode
@@ -195,7 +197,7 @@ export async function reviewGeneratedFiles(
     currentFiles = reviewedFiles
 
     if (!hadFixesThisPass) {
-      console.log(`No issues found in pass ${passNumber}. Code is clean.`)
+      console.debug(`No issues found in pass ${passNumber}. Code is clean.`)
       break
     }
   }

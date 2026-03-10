@@ -16,7 +16,7 @@
 
 import { useState } from 'react'
 import type { Generation, Suggestion, CallLLMOptions } from '@/types'
-import { buildSuggestionPrompt, selectContextLevel } from '@/lib/prompt-builders'
+import { buildSuggestionPrompt } from '@/lib/prompt-builders'
 import { parseSuggestions } from '@/lib/response-parser'
 
 // ── Rate-limit cooldown ────────────────────────────────────────────────────────
@@ -27,7 +27,7 @@ const SUGGESTION_COOLDOWN_MS = 3000
 // ── Fallback suggestions ───────────────────────────────────────────────────────
 // Shown when the LLM call fails or returns unparseable output.
 const FALLBACK_SUGGESTIONS: Suggestion[] = [
-  { id: '1', title: 'Add animations', description: 'Use framer-motion for smooth transitions' },
+  { id: '1', title: 'Add animations', description: 'Add smooth CSS transitions and micro-interactions' },
   { id: '2', title: 'Improve accessibility', description: 'Add ARIA labels and keyboard navigation' },
   { id: '3', title: 'Add error handling', description: 'Implement comprehensive error boundaries' },
 ]
@@ -47,7 +47,7 @@ export function useSuggestionsEngine({ callLLM }: UseSuggestionsEngineOptions) {
     await new Promise(resolve => setTimeout(resolve, SUGGESTION_COOLDOWN_MS))
 
     try {
-      // Story 3.4: pass contextLevel='minimal' — suggestions only need app summary + file paths
+      // Story 3.4: suggestions use 'minimal' context — app summary + file paths only
       const result = await callLLM({
         mode: 'json',
         messages: [
@@ -56,7 +56,6 @@ export function useSuggestionsEngine({ callLLM }: UseSuggestionsEngineOptions) {
             content: buildSuggestionPrompt({
               originalPrompt: generation.prompt,
               fileList: generation.files.map(f => f.path),
-              contextLevel: selectContextLevel('suggest'),
             }),
           },
         ],

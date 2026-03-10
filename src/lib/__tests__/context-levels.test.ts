@@ -234,7 +234,6 @@ describe('buildSuggestionPrompt — contextLevel (Story 3.4 AC#6 Task 4)', () =>
     const result = buildSuggestionPrompt({
       originalPrompt: 'todo app',
       fileList,
-      contextLevel: 'minimal',
     })
     expect(result).toContain('src/App.tsx')
     expect(result).toContain('src/index.css')
@@ -244,7 +243,6 @@ describe('buildSuggestionPrompt — contextLevel (Story 3.4 AC#6 Task 4)', () =>
     const result = buildSuggestionPrompt({
       originalPrompt: 'my todo app',
       fileList,
-      contextLevel: 'minimal',
     })
     expect(result).toContain('my todo app')
   })

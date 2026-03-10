@@ -52,7 +52,7 @@ const VALID_SUGGESTIONS_RESPONSE = JSON.stringify({
 })
 
 const FALLBACK_SUGGESTIONS: Suggestion[] = [
-  { id: '1', title: 'Add animations', description: 'Use framer-motion for smooth transitions' },
+  { id: '1', title: 'Add animations', description: 'Add smooth CSS transitions and micro-interactions' },
   { id: '2', title: 'Improve accessibility', description: 'Add ARIA labels and keyboard navigation' },
   { id: '3', title: 'Add error handling', description: 'Implement comprehensive error boundaries' },
 ]

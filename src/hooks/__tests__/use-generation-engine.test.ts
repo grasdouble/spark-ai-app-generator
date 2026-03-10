@@ -105,28 +105,29 @@ async function simulateGenerate(
   templateFiles: TemplateFile[],
   onGenerationSaved: OnGenerationSavedFn,
 ): Promise<Generation> {
-  const coreFiles = templateFiles.filter(
-    f => f.path === 'src/App.tsx' || f.path === 'src/index.css' || f.path === 'index.html',
-  )
-  const coreFilesContext = coreFiles
-    .map(f => `\nFile: ${f.path}\n\`\`\`${f.language}\n${f.content}\n\`\`\`\n`)
-    .join('\n\n')
-
   const result = await callLLM({
     mode: 'streaming',
     messages: [
       { role: 'system', content: buildSystemPrompt({}) },
-      { role: 'user', content: buildGeneratePrompt({ userRequest: prompt, coreFilesContext }) },
+      { role: 'user', content: buildGeneratePrompt({ userRequest: prompt }) },
     ],
     onChunk: () => {},
   })
 
   const generatedFiles = parseGenerationOutput(result)
+
+  // Epic 4 pipeline: validate → filter → review
+  const validation = validateOutput(generatedFiles)
+  const { reviewGeneratedFiles } = await import('@/lib/code-reviewer')
+  const callLLMForReview = (p: string, _large: boolean) =>
+    callLLM({ mode: 'json', messages: [{ role: 'user', content: p }] })
+  const reviewResult = await reviewGeneratedFiles(validation.filteredFiles, callLLMForReview, 3)
+
   const allFiles = templateFiles.map(tf => {
-    const gen = generatedFiles.find(f => f.path === tf.path)
+    const gen = reviewResult.files.find((f: TemplateFile) => f.path === tf.path)
     return gen || tf
   })
-  generatedFiles.forEach(gf => {
+  reviewResult.files.forEach((gf: TemplateFile) => {
     if (!templateFiles.find(tf => tf.path === gf.path)) allFiles.push(gf)
   })
 
@@ -166,11 +167,19 @@ async function simulateRefine(
   })
 
   const parsedFiles = parseRefinementOutput(result)
+
+  // Epic 4 pipeline: validate → filter → review
+  const validation = validateOutput(parsedFiles)
+  const { reviewGeneratedFiles } = await import('@/lib/code-reviewer')
+  const callLLMForReview = (p: string, _large: boolean) =>
+    callLLM({ mode: 'json', messages: [{ role: 'user', content: p }] })
+  const reviewResult = await reviewGeneratedFiles(validation.filteredFiles, callLLMForReview, 3)
+
   const updatedFiles = currentGeneration.files.map(ef => {
-    const modified = parsedFiles.find(f => f.path === ef.path)
+    const modified = reviewResult.files.find((f: TemplateFile) => f.path === ef.path)
     return modified || ef
   })
-  parsedFiles.forEach(nf => {
+  reviewResult.files.forEach((nf: TemplateFile) => {
     if (!currentGeneration.files.find(f => f.path === nf.path)) updatedFiles.push(nf)
   })
 

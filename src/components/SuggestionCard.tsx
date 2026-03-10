@@ -2,7 +2,6 @@ import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Lightning } from '@phosphor-icons/react'
 import type { Suggestion } from '@/types'
-import { motion } from 'framer-motion'
 
 interface SuggestionCardProps {
   suggestion: Suggestion
@@ -12,10 +11,7 @@ interface SuggestionCardProps {
 
 export function SuggestionCard({ suggestion, onApply, disabled }: SuggestionCardProps) {
   return (
-    <motion.div
-      whileHover={{ y: -4, scale: 1.02 }}
-      transition={{ type: 'spring', stiffness: 300, damping: 20 }}
-    >
+    <div className="transition-transform duration-200 ease-out hover:-translate-y-1 hover:scale-[1.02]">
       <Card className="p-5 space-y-4 h-full flex flex-col hover:border-accent/50 transition-colors cursor-pointer">
         <div className="space-y-2 flex-1">
           <div className="flex items-start gap-2">
@@ -36,6 +32,6 @@ export function SuggestionCard({ suggestion, onApply, disabled }: SuggestionCard
           Apply
         </Button>
       </Card>
-    </motion.div>
+    </div>
   )
 }

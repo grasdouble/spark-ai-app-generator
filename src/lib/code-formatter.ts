@@ -303,36 +303,22 @@ function fixJSXNesting(code: string): FormattingResult {
 function fixMismatchedClosingTags(code: string): FormattingResult {
   const issues: string[] = []
   let fixed = false
-  let fixedCode = code
 
-  const htmlTags = ['div', 'span', 'section', 'article', 'header', 'footer', 'nav', 'main', 'aside', 'form', 'ul', 'ol', 'li', 'table', 'tr', 'td', 'th', 'thead', 'tbody', 'button', 'a', 'label', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'i', 'b', 'u', 'code', 'pre']
-  
-  for (let i = 0; i < htmlTags.length; i++) {
-    for (let j = 0; j < htmlTags.length; j++) {
-      if (i !== j) {
-        const openTag = htmlTags[i]
-        const wrongCloseTag = htmlTags[j]
-        
-        const pattern = new RegExp(`<${openTag}([^>]*)>([^]*?)<\\/${wrongCloseTag}>`, 'gi')
-        const matches = [...fixedCode.matchAll(pattern)]
-        
-        for (const match of matches) {
-          const fullMatch = match[0]
-          const attrs = match[1]
-          const content = match[2]
-          
-          const hasCorrectClose = content.includes(`</${openTag}>`)
-          
-          if (!hasCorrectClose) {
-            const replacement = `<${openTag}${attrs}>${content}</${openTag}>`
-            fixedCode = fixedCode.replace(fullMatch, replacement)
-            issues.push(`Fixed mismatched closing tag: <${openTag}> closed with </${wrongCloseTag}>`)
-            fixed = true
-          }
-        }
-      }
+  // Build a single regex matching <tag attrs>content</differentTag> in one pass
+  // instead of O(n²) nested loops over all tag pairs.
+  const tagList = 'div|span|section|article|header|footer|nav|main|aside|form|ul|ol|li|table|tr|td|th|thead|tbody|button|a|label|p|h1|h2|h3|h4|h5|h6|strong|em|i|b|u|code|pre'
+  const pattern = new RegExp(`<(${tagList})([^>]*)>([^]*?)<\\/(${tagList})>`, 'gi')
+
+  const fixedCode = code.replace(pattern, (fullMatch, openTag: string, attrs: string, content: string, closeTag: string) => {
+    // Only fix when open ≠ close AND the content doesn't already have the correct close tag
+    // (to avoid replacing legitimate nested structures)
+    if (openTag.toLowerCase() !== closeTag.toLowerCase() && !content.includes(`</${openTag}>`)) {
+      issues.push(`Fixed mismatched closing tag: <${openTag}> closed with </${closeTag}>`)
+      fixed = true
+      return `<${openTag}${attrs}>${content}</${openTag}>`
     }
-  }
+    return fullMatch
+  })
 
   return { code: fixedCode, fixed, issues }
 }

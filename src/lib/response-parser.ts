@@ -33,7 +33,7 @@ export function extractJSON(raw: string): string {
   if (!trimmed.startsWith('```')) return trimmed
 
   // Non-greedy: capture up to the FIRST closing fence
-  const nonGreedy = trimmed.match(/^```(?:json)?\s*([\s\S]*?)```/m)
+  const nonGreedy = trimmed.match(/^```(?:json)?\s*([\s\S]*?)```/)
   if (nonGreedy) {
     const candidate = nonGreedy[1].trim()
     // Validate: if parseable, the non-greedy result is correct (no nested fences)
@@ -43,7 +43,7 @@ export function extractJSON(raw: string): string {
   // Greedy fallback: capture everything between first and last fence.
   // Needed when the JSON content itself contains triple-backtick substrings
   // (e.g. a file with bash code blocks) that would prematurely end the match.
-  const greedy = trimmed.match(/^```(?:json)?\s*([\s\S]*)```\s*$/m)
+  const greedy = trimmed.match(/^```(?:json)?\s*([\s\S]*)```\s*$/)
   return greedy ? greedy[1].trim() : trimmed
 }
 
@@ -158,6 +158,18 @@ export function parseSuggestions(raw: string): Suggestion[] {
   if (!data.suggestions || !Array.isArray(data.suggestions) || data.suggestions.length === 0) {
     throw new Error('LLM returned no suggestions')
   }
+  data.suggestions.forEach((item, idx) => {
+    if (
+      typeof item !== 'object' ||
+      item === null ||
+      typeof (item as Record<string, unknown>).title !== 'string' ||
+      typeof (item as Record<string, unknown>).description !== 'string'
+    ) {
+      throw new Error(
+        `LLM suggestion[${idx}] is malformed — expected { title: string, description: string }, got: ${JSON.stringify(item)}`,
+      )
+    }
+  })
   return data.suggestions.map((s) => ({
     id: crypto.randomUUID(),
     title: s.title,

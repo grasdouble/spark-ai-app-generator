@@ -102,7 +102,7 @@ export default function App() {
   const [refinementInput, setRefinementInput] = useState('')
 
   // ── Template loading (Story 2.6) ────────────────────────────────────────────
-  const { templateFiles, isLoadingTemplate } = useTemplateFiles()
+  const { templateFiles, templateManifest, isLoadingTemplate } = useTemplateFiles()
 
   const connectWithPAT = async (token: string, silent = false) => {
     setIsConnectingPAT(true)
@@ -154,6 +154,9 @@ export default function App() {
       setPat(saved)
       connectWithPAT(saved, true)
     }
+  // Intentionally empty deps: runs only once on mount to restore PAT from sessionStorage.
+  // connectWithPAT is intentionally excluded — it is stable but would cause an infinite loop
+  // if included because it calls setUser which triggers re-renders.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -167,6 +170,9 @@ export default function App() {
       if (last.files.length > 0) setSelectedFile(last.files[0].path)
       toast.info(`Session restored: "${last.prompt.slice(0, 60)}${last.prompt.length > 60 ? '…' : ''}"`)
     }
+  // Intentionally depends only on [user]: runs when the user connects, restores last session.
+  // generations and currentGeneration are intentionally excluded — we only want to restore once
+  // on login, not re-run every time the user edits their history.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user])
 
@@ -276,7 +282,10 @@ export default function App() {
               fullContent += delta
               onChunk?.(fullContent)
             }
-          } catch {}
+          } catch (e) {
+            // Malformed SSE chunk — not all data: lines are valid JSON (e.g. [DONE])
+            console.warn('[callLLM] SSE parse error, skipping chunk:', (e as Error).message)
+          }
         }
       }
       return fullContent
@@ -306,6 +315,7 @@ export default function App() {
   } = useGenerationEngine({
     callLLM,
     templateFiles,
+    templateManifest,
     onGenerationSaved: (generation: Generation) => {
       setGenerations(prev => [generation, ...(prev || [])])
       // Select the first file of each new generation so the code viewer is populated

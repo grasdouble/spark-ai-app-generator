@@ -359,15 +359,9 @@ export function buildRefinePrompt({
   currentFiles,
   contextLevel = 'standard',
 }: BuildRefinePromptOptions): string {
-  // Context level controls how much file content is included:
-  //   'standard' (default): App.tsx + index.css only — appropriate for most refinements
-  //   'full':               all custom files (App.tsx, index.css, custom components, no ui/)
-  //   'minimal':            no file contents — only original prompt + refinement text
-  // Note: callers are responsible for pre-filtering currentFiles via selectContextFiles()
-  // before passing them here. The contextLevel passed in must match the filter already applied.
-  const filesToShow = contextLevel === 'minimal'
-    ? []
-    : selectContextFiles(contextLevel, currentFiles)
+  // currentFiles is pre-filtered by the caller via selectContextFiles() before being passed here.
+  // selectContextFiles already handles 'minimal' → [] so no extra ternary needed.
+  const filesToShow = selectContextFiles(contextLevel, currentFiles)
 
   const filesContext = filesToShow
     .map(f => `File: ${f.path}\n\`\`\`${f.language}\n${f.content}\n\`\`\``)
@@ -393,14 +387,11 @@ Return ONLY modified files. Do NOT wrap in markdown. Return raw JSON only.`
 /**
  * Builds the suggestion prompt for generating improvement ideas.
  * Full body implemented in Story 2.3.
- * Story 3.4: accepts optional contextLevel (defaults to 'minimal').
- *   'minimal' (default): app name/description + file paths (no content)
+ * Story 3.4: uses 'minimal' context — app name/description + file paths only (no file contents).
  */
 export function buildSuggestionPrompt({
   originalPrompt,
   fileList,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  contextLevel = 'minimal',
 }: BuildSuggestionPromptOptions): string {
   // Currently only 'minimal' behaviour is defined for suggestions (AC #6 Task 4).
   // The fileList is paths-only regardless of level — file content is never included.
