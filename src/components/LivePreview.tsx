@@ -497,6 +497,33 @@ export function LivePreview({ files }: LivePreviewProps) {
         return code.replace(/(=>[ \t]*\{)\n([ \t]*\);\n)/g, '$1\n')
       }
 
+      // Fix LLM-generated generic type arguments where the closing `>` was
+      // emitted as ` />` (JSX self-close style), e.g.:
+      //   `React.ChangeEvent<HTMLInputElement />` → `React.ChangeEvent<HTMLInputElement>`
+      //   `Array<string />` → `Array<string>`
+      //   `Promise<void />` → `Promise<void>`
+      // The pattern is `<Word />` or `<Word[]  />` where `Word` starts with an
+      // uppercase letter (TypeScript type) or is a known lowercase builtin type.
+      // ✅ SAFE: `<Foo />` inside a generic context (preceded by another `<` opener
+      //   with no intervening `>`) is never valid JSX — it would be a nested tag.
+      const fixSpuriousGenericSelfClose = (code: string): string => {
+        if (!FIXERS.spuriousGenericSelfClose) return code
+        // Match `<TypeArg />` where TypeArg is a TS type (uppercase start, or
+        // lowercase builtin, optionally followed by `[]`, `| ...`, `& ...` etc.)
+        // We look for `/>` that closes a type-argument position, identified by the
+        // preceding `<` belonging to a generic context (an identifier before `<`).
+        return code.replace(
+          /(\w)<([^<>]*?)\s+\/>/g,
+          (match, prefix, inner) => {
+            // Only fix if it looks like a type argument:
+            // The inner content should be a plausible TS type (starts with uppercase,
+            // or is a known lowercase type keyword, or contains | & []).
+            const looksLikeType = /^[A-Z]|^(string|number|boolean|void|null|undefined|never|any|unknown|object)\b/.test(inner.trim())
+            return looksLikeType ? `${prefix}<${inner}>` : match
+          }
+        )
+      }
+
       // Fix LLM-generated import statements where the space and/or opening quote
       // between `from` and the module path were dropped.
       // ✅ SAFE: all four cases are non-ambiguous.
@@ -530,11 +557,12 @@ export function LivePreview({ files }: LivePreviewProps) {
       //   Set to `false` to disable a specific fixer while keeping all others active.
       const FIXERS = {
         // ✅ SAFE — always on
-        mergedImports:           true,  // `from"react"` → `from "react"`, missing `{`, empty imports
-        mergedComments:          true,  // `// Foofunction bar()` → split comment from declaration
-        brokenLineComments:      true,  // `// comment\nfragment` → rejoin spurious mid-comment newline
-        mergedDestructuring:     true,  // `consttodos, setTodos] =` → `const [todos, setTodos] =`
-        prematureCallbackClose:  true,  // removes stray `);` immediately after `=> {`
+        mergedImports:              true,  // `from"react"` → `from "react"`, missing `{`, empty imports
+        mergedComments:             true,  // `// Foofunction bar()` → split comment from declaration
+        brokenLineComments:         true,  // `// comment\nfragment` → rejoin spurious mid-comment newline
+        mergedDestructuring:        true,  // `consttodos, setTodos] =` → `const [todos, setTodos] =`
+        prematureCallbackClose:     true,  // removes stray `);` immediately after `=> {`
+        spuriousGenericSelfClose:   true,  // `React.ChangeEvent<HTMLInputElement />` → `<HTMLInputElement>`
         // ⚠️ FRAGILE — disable if they cause regressions
         malformedTypes:          true,  // `type Foo =  field: Type` → adds missing `{`
         mergedJSXProps:          true,  // `<ButtonclassName=` → `<Button className=`
@@ -546,15 +574,16 @@ export function LivePreview({ files }: LivePreviewProps) {
       // ❌ REMOVED: fixMissingComparisonOperator — too risky, broke `value as 'Type'` patterns
       // ❌ REMOVED: fixUnclosedBracketsBeforeStatement — heuristic too aggressive, caused false positives
       const applyFixes = (code: string) => [
-        fixMergedImports,           // ✅ safe
-        fixMergedComments,          // ✅ safe
-        fixBrokenLineComments,      // ✅ safe
-        fixMalformedTypes,          // ⚠️ fragile
-        fixStringMergedWithComment, // ⚠️ fragile
-        fixPrematureCallbackClose,  // ✅ safe
-        fixMergedDestructuring,     // ✅ safe
-        fixMergedGenericCall,       // ⚠️ fragile
-        fixMergedJSXProps,          // ⚠️ fragile
+        fixMergedImports,              // ✅ safe
+        fixMergedComments,             // ✅ safe
+        fixBrokenLineComments,         // ✅ safe
+        fixSpuriousGenericSelfClose,   // ✅ safe
+        fixMalformedTypes,             // ⚠️ fragile
+        fixStringMergedWithComment,    // ⚠️ fragile
+        fixPrematureCallbackClose,     // ✅ safe
+        fixMergedDestructuring,        // ✅ safe
+        fixMergedGenericCall,          // ⚠️ fragile
+        fixMergedJSXProps,             // ⚠️ fragile
       ].reduce((c, fix) => fix(c), code)
 
       // If auto-fix is disabled, pass code through unchanged.
