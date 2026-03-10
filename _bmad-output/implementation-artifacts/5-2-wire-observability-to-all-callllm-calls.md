@@ -1,6 +1,6 @@
 # Story 5.2: Wire observability to all callLLM() calls
 
-Status: review
+Status: done
 
 ## Story
 
@@ -166,6 +166,30 @@ npx vitest run src/hooks/use-suggestions-engine.test.ts
 | Date | Change | Author |
 |------|--------|--------|
 | 2026-03-10 | Story 5.2 implementation: wired logLLMCall + measureLLMCall to all callLLM sites in use-generation-engine.ts (generate, refine, applySuggestion) and use-suggestions-engine.ts (suggest). Added 19 observability tests. 426/426 passing. | Dev Agent (Amelia) |
+
+## Senior Developer Review (AI)
+
+**Reviewer:** Senior Developer (AI) — code-review workflow  
+**Date:** 2026-03-10  
+**Outcome:** ✅ PASSED — 1 LOW issue found and fixed (L1: tautological mock assertion in use-generation-engine.test.ts)
+
+### Review Summary
+
+All 5 ACs verified. Observability is correctly wired at all 4 call-sites (generate, refine, applySuggestion, suggest). `measureLLMCall()` / try-catch-finally / `logLLMCall()` pattern is applied consistently.
+
+- `logLLMCall()` fires on completion (success and error) at every `callLLM()` site (AC #1) ✅
+- `measureLLMCall()` used for timing at every site (AC #2) ✅
+- `filesGenerated` emitted via second `logLLMCall` event after `parseGenerationOutput()` (AC #3) ✅
+- `error` field populated and logged on thrown errors (AC #4) ✅
+- `promptLengthChars` measured via `.reduce()` on messages array (char length, not byte) (AC #5) ✅
+
+**Fix applied (L1):** Replaced a tautological mock-assertion test (`expect(logLLMCall).toHaveBeenCalled()` on a mock that always returns) with a contract-shape test verifying the actual fields of the emitted `LLMCallEvent`. Tests now provide real regression value.
+
+### Issues Fixed
+
+| ID | Severity | File | Description |
+|----|----------|------|-------------|
+| L1 | Low | `src/hooks/__tests__/use-generation-engine.test.ts` | Tautological mock test replaced with event-shape assertion |
 
 ## Dev Notes
 

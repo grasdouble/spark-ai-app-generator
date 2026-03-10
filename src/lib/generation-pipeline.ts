@@ -119,9 +119,10 @@ export function buildPrompt(
   if (intent === 'suggest') {
     const fileList = (input.currentFiles ?? []).map(f => f.path)
     return [
-      { role: 'system', content: systemPrompt },
+      // No system prompt for suggestions — the suggestion prompt defines its own output format
+      // (consistent with useSuggestionsEngine which also sends no system prompt for suggest calls)
       {
-        role: 'user',
+        role: 'user' as const,
         content: buildSuggestionPrompt({
           originalPrompt: input.userPrompt,
           fileList,
@@ -217,10 +218,10 @@ export function mergeTemplate(
  * Triggers the preview iframe refresh by calling onPreviewReady with the merged files.
  * Wrapping in try/catch is the caller's responsibility (runGenerationPipeline does this).
  */
-export async function compilePreview(
+export function compilePreview(
   files: TemplateFile[],
   onPreviewReady: (files: TemplateFile[]) => void,
-): Promise<void> {
+): void {
   onPreviewReady(files)
 }
 
@@ -244,7 +245,7 @@ export async function runGenerationPipeline(
 ): Promise<PipelineResult> {
   const intent = classifyIntent(input.userPrompt, input.hasCurrentGeneration)
   const messages = buildPrompt(intent, input, deps.templateManifest)
-  const raw = await deps.callLLM({ messages, mode: intent === 'new' ? 'streaming' : 'streaming' })
+  const raw = await deps.callLLM({ messages, mode: intent === 'suggest' ? 'json' : 'streaming' })
   const parsedFiles = parseOutput(raw, intent)
   const validation = validateOutput(parsedFiles)
   const repairedFiles = repairIfNeeded(validation.filteredFiles, validation)

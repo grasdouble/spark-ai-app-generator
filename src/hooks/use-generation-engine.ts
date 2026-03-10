@@ -112,6 +112,7 @@ export function useGenerationEngine({
           throw err
         } finally {
           logLLMCall({
+            // TODO(epic-6): replace 'unknown' with actual model once model routing (Story 6.x) is implemented
             model: 'unknown',
             task: 'generate',
             promptLengthChars,
@@ -130,7 +131,7 @@ export function useGenerationEngine({
       const { files: mergedFiles, validation } = await runGenerationPipeline(
         {
           userPrompt: prompt,
-          hasCurrentGeneration: false,
+          hasCurrentGeneration: currentGeneration !== null, // enables correct intent classification for suggest/refine prompts
           currentFiles: templateFiles,
         },
         {
@@ -145,6 +146,7 @@ export function useGenerationEngine({
 
       // AC #3: log filesGenerated count post-parse
       logLLMCall({
+        // TODO(epic-6): replace 'unknown' with actual model once model routing (Story 6.x) is implemented
         model: 'unknown',
         task: 'generate',
         promptLengthChars: 0,
@@ -252,6 +254,7 @@ export function useGenerationEngine({
         throw err
       } finally {
         logLLMCall({
+          // TODO(epic-6): replace 'unknown' with actual model once model routing (Story 6.x) is implemented
           model: 'unknown',
           task: 'refine',
           promptLengthChars: refineLengthChars,
@@ -367,6 +370,7 @@ export function useGenerationEngine({
         throw err
       } finally {
         logLLMCall({
+          // TODO(epic-6): replace 'unknown' with actual model once model routing (Story 6.x) is implemented
           model: 'unknown',
           task: 'apply-suggestion',
           promptLengthChars: applyLengthChars,

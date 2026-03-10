@@ -65,7 +65,7 @@ function ext2lang(p: string): string {
  * convenience only.  This guard catches LLM responses where the model returns
  * numbers, nulls, or missing keys in individual file items (H3 fix).
  */
-function assertFileItemShape(items: unknown[], arrayName: string): void {
+export function assertFileItemShape(items: unknown[], arrayName: string): void {
   items.forEach((item, idx) => {
     if (
       typeof item !== 'object' ||
@@ -118,7 +118,7 @@ export function parseGenerationOutput(raw: string): TemplateFile[] {
  * Used by handleApplySuggestion and handleRefine in App.tsx.
  * - Primary format: `{ "changes": [...] }` — incremental, only modified files
  * - Fallback format: `{ "files": [...] }` — full file list (backward compatibility)
- * - Validates each change item has string path and content (runtime type guard)
+ * - Validates each change item has string path and content (runtime type guard, same as parseGenerationOutput)
  * - Throws a descriptive Error if neither changes nor files is present, or both are empty.
  */
 export function parseRefinementOutput(raw: string): TemplateFile[] {
@@ -134,13 +134,18 @@ export function parseRefinementOutput(raw: string): TemplateFile[] {
     throw new Error('Refinement response has neither changes nor files key, or they are empty')
   }
 
-  return fileList.map((f: { path: string; content: string }) => ({
-    path: f.path.endsWith('.ts') && !f.path.endsWith('.tsx') && /<[A-Za-z]/.test(f.content)
-      ? f.path + 'x'
-      : f.path,
-    content: f.content,
-    language: f.path.endsWith('.css') ? 'css' : 'typescript',
-  }))
+  assertFileItemShape(fileList, 'changes')
+  return (fileList as Array<{ path: string; content: string }>).map((f) => {
+    const normalizedPath =
+      f.path.endsWith('.ts') && !f.path.endsWith('.tsx') && /<[A-Za-z]/.test(f.content)
+        ? f.path + 'x'
+        : f.path
+    return {
+      path: normalizedPath,
+      content: f.content,
+      language: ext2lang(normalizedPath),
+    }
+  })
 }
 
 /**

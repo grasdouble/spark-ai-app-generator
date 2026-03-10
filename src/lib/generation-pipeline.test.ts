@@ -459,4 +459,67 @@ describe('runGenerationPipeline()', () => {
 
     expect(result.intent).toBe('suggest')
   })
+
+  it("classifies prompt with hasCurrentGeneration=true and no keywords as 'refine', calls callLLM", async () => {
+    const REFINE_LLM_RESPONSE = JSON.stringify({
+      changes: [{ path: 'src/App.tsx', content: 'export default function App() { return <div>Refined</div> }' }],
+    })
+    const callLLM = vi.fn().mockResolvedValue(REFINE_LLM_RESPONSE)
+    const onPreviewReady = vi.fn()
+
+    const result = await runGenerationPipeline(
+      {
+        userPrompt: 'Add a dark mode toggle',
+        hasCurrentGeneration: true,
+        currentFiles: TEMPLATE_FILES,
+      },
+      { callLLM, templateFiles: TEMPLATE_FILES, onPreviewReady },
+    )
+
+    expect(result.intent).toBe('refine')
+    expect(callLLM).toHaveBeenCalledOnce()
+    expect(callLLM).toHaveBeenCalledWith(expect.objectContaining({ mode: 'streaming' }))
+  })
+
+  it("classifies prompt with 'suggest' keyword and hasCurrentGeneration=true as 'suggest', uses mode:json", async () => {
+    // For suggest intent, callLLM returns generation JSON (pipeline calls parseGenerationOutput for suggest)
+    const callLLM = vi.fn().mockResolvedValue(VALID_LLM_RESPONSE)
+    const onPreviewReady = vi.fn()
+
+    const result = await runGenerationPipeline(
+      {
+        userPrompt: 'What can I improve?',
+        hasCurrentGeneration: true,
+        currentFiles: TEMPLATE_FILES,
+      },
+      { callLLM, templateFiles: TEMPLATE_FILES, onPreviewReady },
+    )
+
+    expect(result.intent).toBe('suggest')
+    expect(callLLM).toHaveBeenCalledWith(expect.objectContaining({ mode: 'json' }))
+  })
+
+  it("'refine' intent: merges only changed files into templateFiles (partial update)", async () => {
+    const REFINE_RESPONSE = JSON.stringify({
+      changes: [{ path: 'src/App.tsx', content: 'export default function App() { return <div>Refined</div> }' }],
+    })
+    const callLLM = vi.fn().mockResolvedValue(REFINE_RESPONSE)
+    const onPreviewReady = vi.fn()
+
+    const result = await runGenerationPipeline(
+      {
+        userPrompt: 'Make it dark',
+        hasCurrentGeneration: true,
+        currentFiles: TEMPLATE_FILES,
+      },
+      { callLLM, templateFiles: TEMPLATE_FILES, onPreviewReady },
+    )
+
+    // Should have both files (template has App.tsx + index.css; only App.tsx changed)
+    expect(result.files).toHaveLength(2)
+    const appFile = result.files.find(f => f.path === 'src/App.tsx')
+    expect(appFile!.content).toContain('Refined')
+    const cssFile = result.files.find(f => f.path === 'src/index.css')
+    expect(cssFile!.content).toBe(':root {}') // unchanged from template
+  })
 })

@@ -1,6 +1,6 @@
 # Story 5.3: Define explicit pipeline interface and intent classification
 
-Status: review
+Status: done
 
 ## Story
 
@@ -227,3 +227,30 @@ npx vitest run src/hooks/use-generation-engine.test.ts
 | Date | Change |
 |------|--------|
 | 2026-03-10 | Story 5.3 implemented: created generation-pipeline.ts with PipelineIntent/PipelineInput types, classifyIntent(), mergeTemplate(), runGenerationPipeline(); updated use-generation-engine.ts generate() to delegate to pipeline; 33 new tests added; 459 total tests passing |
+
+## Senior Developer Review (AI)
+
+**Reviewer:** Senior Developer (AI) — code-review workflow  
+**Date:** 2026-03-10  
+**Outcome:** ✅ PASSED — 4 issues found and fixed (M1 critical architecture fix, C1 critical bug fix, L2 async noise, L3 wrong system prompt in suggest branch)
+
+### Review Summary
+
+All 5 ACs verified. The pipeline architecture is sound: 8 discrete named steps, each independently importable, with correct orchestration in `runGenerationPipeline()`. `classifyIntent()` is rule-based (no LLM), correct. `compilePreview()` failure is caught and toasted without blocking file saves.
+
+- 8-step pipeline in correct order (AC #1) ✅
+- Each step independently importable (AC #2) ✅
+- `classifyIntent()` rule-based, returns correct `PipelineIntent` (AC #3) ✅
+- `compilePreview()` triggers preview callback (AC #4) ✅
+- `compilePreview()` failure toasts but saves files (AC #5) ✅
+
+**Fixes applied:**
+
+| ID | Severity | File | Description |
+|----|----------|------|-------------|
+| M1 | Medium | `src/hooks/use-generation-engine.ts` | `hasCurrentGeneration` hardcoded `false` → now `currentGeneration !== null`, making intent classification actually reachable |
+| C1 | Critical | `src/lib/generation-pipeline.ts` | Tautological ternary: both branches were `'streaming'` → fixed to `intent === 'suggest' ? 'json' : 'streaming'` |
+| L2 | Low | `src/lib/generation-pipeline.ts` | `compilePreview` declared `async` with no `await` → signature corrected to sync |
+| L3 | Low | `src/lib/generation-pipeline.ts` | `buildPrompt()` `'suggest'` branch included a system prompt with `OUTPUT_FORMAT_RULES` (`{ "files": [...] }`) — contradicts suggestion response shape; system prompt removed from suggest branch |
+
+Additionally, 3 new tests were added (`M4`) covering `refine` and `suggest` pipeline intent paths, and 4 `TODO(epic-6)` comments added to `use-generation-engine.ts` to mark model-routing gaps (`M3`).

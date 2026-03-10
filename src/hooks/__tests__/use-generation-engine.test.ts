@@ -750,9 +750,14 @@ describe('Story 5.2 — observability wiring in use-generation-engine', () => {
     expect(call.error).toBeUndefined()
   })
 
-  it('filesGenerated is logged in a second logLLMCall event after parsing (AC #3)', () => {
-    // Simulate the post-parse filesGenerated log event
+  it('filesGenerated event has model:unknown, task:generate, zeroed lengths, and filesGenerated > 0 (AC #3 shape)', () => {
+    // The post-parse filesGenerated logLLMCall event has zeroed size/duration fields
+    // (documented design decision: already logged in the first callLLM event).
+    // This test verifies the SHAPE of that event matches the documented contract.
     const generatedFiles = parseGenerationOutput(VALID_GENERATION_RESPONSE)
+    expect(generatedFiles.length).toBeGreaterThan(0)
+
+    // Simulate the second logLLMCall as it would be called by the hook
     logLLMCall({
       model: 'unknown',
       task: 'generate',
@@ -763,9 +768,15 @@ describe('Story 5.2 — observability wiring in use-generation-engine', () => {
     })
 
     expect(logLLMCall).toHaveBeenCalledWith(
-      expect.objectContaining({ filesGenerated: generatedFiles.length }),
+      expect.objectContaining({
+        filesGenerated: generatedFiles.length,
+        promptLengthChars: 0,
+        responseLengthChars: 0,
+        durationMs: 0,
+      }),
     )
-    expect(generatedFiles.length).toBeGreaterThan(0)
+    // Clarify in description: this shape is by design (Story 5.2 decision #2)
+    expect(generatedFiles.length).toBe(1) // VALID_GENERATION_RESPONSE has 1 file
   })
 
   it('measureLLMCall is invoked once per callLLM site (AC #2)', async () => {

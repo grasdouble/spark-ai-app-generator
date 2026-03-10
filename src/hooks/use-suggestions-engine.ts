@@ -73,6 +73,7 @@ export function useSuggestionsEngine({ callLLM }: UseSuggestionsEngineOptions) {
         throw err
       } finally {
         logLLMCall({
+          // TODO(epic-6): replace 'unknown' with actual model once model routing (Story 6.x) is implemented
           model: 'unknown',
           task: 'suggest',
           promptLengthChars: suggestLengthChars,
