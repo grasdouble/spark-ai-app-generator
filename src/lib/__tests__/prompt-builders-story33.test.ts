@@ -145,6 +145,14 @@ describe('Story 3.3 — AC#5: Manifest injection includes components, utilities,
     expect(result).toContain('@/components/ui/')
   })
 
+  it('system prompt with manifest contains availableUtilities list', () => {
+    const manifest = loadTemplateManifest()
+    const result = buildSystemPrompt({ templateManifest: manifest })
+    expect(result).toContain('AVAILABLE UTILITIES:')
+    const utilitiesList = manifest.availableUtilities.join(', ')
+    expect(result).toContain(utilitiesList)
+  })
+
   it('system prompt with manifest contains availableComponents as joined string', () => {
     const manifest = loadTemplateManifest()
     const result = buildSystemPrompt({ templateManifest: manifest })
@@ -195,16 +203,18 @@ describe('Story 3.3 — AC#4: No regression — critical rules preserved', () =>
   it('system prompt still contains ALLOWED OUTPUT FILES from manifest constants', () => {
     const manifest = loadTemplateManifest()
     const result = buildSystemPrompt({ templateManifest: manifest })
-    // Verify key allowed files appear — the prompt formats them as "src/App.tsx", "src/index.css", "src/components/*.tsx"
+    // Verify key allowed files appear — the prompt formats them explicitly
+    expect(result).toContain('ALLOWED OUTPUT FILES:')
     expect(result).toContain('src/App.tsx')
     expect(result).toContain('src/index.css')
     expect(result).toContain('src/components/')
   })
 
-  it('system prompt still contains FORBIDDEN FILES section', () => {
+  it('system prompt still contains FORBIDDEN FILES section with key files', () => {
     const manifest = loadTemplateManifest()
     const result = buildSystemPrompt({ templateManifest: manifest })
-    expect(result).toMatch(/FORBIDDEN|NEVER.*(MODIFY|modify)/i)
+    // Must contain the explicit file contract header, not just a regex match on CODEGEN_RULES
+    expect(result).toContain('NEVER MODIFY — FORBIDDEN FILES:')
     expect(result).toContain('src/main.tsx')
   })
 
@@ -296,5 +306,31 @@ describe('Story 3.3 — Task 3: use-generation-engine passes manifest to buildSy
   it('useGenerationEngine accepts templateManifest as optional parameter', async () => {
     const { useGenerationEngine } = await import('../../hooks/use-generation-engine')
     expect(useGenerationEngine).toBeDefined()
+  })
+})
+
+// ─── outputFormat: 'none' vs 'json' — explicit behavioral contract ────────────
+
+describe("Story 3.3 — outputFormat: 'none' omits OUTPUT_FORMAT_RULES", () => {
+  it("outputFormat='json' (default) includes OUTPUT_FORMAT_RULES in prompt", () => {
+    const result = buildSystemPrompt({ outputFormat: 'json' })
+    expect(result).toContain('Return ONLY a valid JSON object')
+    expect(result).toContain('"files"')
+  })
+
+  it("outputFormat='none' omits OUTPUT_FORMAT_RULES from prompt", () => {
+    const result = buildSystemPrompt({ outputFormat: 'none' })
+    expect(result).not.toContain('Return ONLY a valid JSON object')
+  })
+
+  it("omitting outputFormat defaults to 'json' behavior", () => {
+    const withDefault = buildSystemPrompt({})
+    const withJson = buildSystemPrompt({ outputFormat: 'json' })
+    expect(withDefault).toBe(withJson)
+  })
+
+  it("outputFormat type does NOT include 'streaming' (removed — was a no-op alias for 'none')", () => {
+    const src = readFileSync(resolve(__dirname, '../prompt-builders.ts'), 'utf-8')
+    expect(src).not.toMatch(/'streaming'/)
   })
 })

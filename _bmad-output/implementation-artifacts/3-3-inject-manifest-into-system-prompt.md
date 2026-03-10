@@ -1,6 +1,6 @@
 # Story 3.3: Inject Template Manifest into system prompt (replace full file content injection)
 
-Status: review
+Status: done
 
 ## Story
 

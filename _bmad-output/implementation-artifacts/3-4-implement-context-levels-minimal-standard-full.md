@@ -1,6 +1,6 @@
 # Story 3.4: Implement context levels for LLM calls (minimal / standard / full)
 
-Status: review
+Status: done
 
 ## Story
 

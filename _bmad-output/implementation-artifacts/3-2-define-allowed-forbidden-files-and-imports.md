@@ -1,6 +1,6 @@
 # Story 3.2: Define ALLOWED_OUTPUT_FILES, FORBIDDEN_OUTPUT_FILES, and ALLOWED_IMPORTS
 
-Status: review
+Status: done
 
 ## Story
 

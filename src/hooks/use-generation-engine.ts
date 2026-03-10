@@ -162,6 +162,7 @@ export function useGenerationEngine({
     try {
       // Story 3.4: use context level 'standard' for refinement (App.tsx + index.css only)
       const contextLevel = selectContextLevel('refine')
+      const contextFiles = selectContextFiles(contextLevel, currentGeneration.files)
 
       setStreamingContent('')
       const result = await callLLM({
@@ -175,7 +176,7 @@ export function useGenerationEngine({
             content: buildRefinePrompt({
               originalPrompt: currentGeneration.prompt,
               refinement,
-              currentFiles: currentGeneration.files,
+              currentFiles: contextFiles,
               contextLevel,
             }),
           },
@@ -245,6 +246,7 @@ export function useGenerationEngine({
     try {
       // Story 3.4: applySuggestion is a refinement operation — use 'standard' context level
       const contextLevel = selectContextLevel('refine')
+      const contextFiles = selectContextFiles(contextLevel, currentGeneration.files)
 
       setStreamingContent('')
       const result = await callLLM({
@@ -258,7 +260,7 @@ export function useGenerationEngine({
             content: buildRefinePrompt({
               originalPrompt: currentGeneration.prompt,
               refinement: `${suggestion.title} - ${suggestion.description}`,
-              currentFiles: currentGeneration.files,
+              currentFiles: contextFiles,
               contextLevel,
             }),
           },

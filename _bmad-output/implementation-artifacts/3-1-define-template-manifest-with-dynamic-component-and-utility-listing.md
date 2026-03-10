@@ -1,6 +1,6 @@
 # Story 3.1: Define the Template Manifest with dynamic component and utility listing
 
-Status: review
+Status: done
 
 ## Story
 

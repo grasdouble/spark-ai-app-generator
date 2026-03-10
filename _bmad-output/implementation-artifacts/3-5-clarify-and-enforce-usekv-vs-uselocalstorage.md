@@ -1,6 +1,6 @@
 # Story 3.5: Clarify and enforce useKV vs useLocalStorage usage
 
-Status: review
+Status: done
 
 ## Story
 

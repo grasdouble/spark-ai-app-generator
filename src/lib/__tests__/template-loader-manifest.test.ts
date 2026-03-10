@@ -73,6 +73,15 @@ describe('loadTemplateManifest()', () => {
     expect(availableUtilities).toContain('syntax-highlighter')
   })
 
+  it('availableUtilities is derived from TEMPLATE_FILES src/lib/ entries (no hardcoded list)', () => {
+    // All entries must be bare module names (no path prefix, no extension)
+    const { availableUtilities } = loadTemplateManifest()
+    availableUtilities.forEach(name => {
+      expect(name).not.toContain('/')
+      expect(name).not.toContain('.ts')
+    })
+  })
+
   it('allowedImports is an array', () => {
     const { allowedImports } = loadTemplateManifest()
     expect(Array.isArray(allowedImports)).toBe(true)

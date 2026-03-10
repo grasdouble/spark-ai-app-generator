@@ -15,35 +15,6 @@ export interface TemplateManifest {
 
 const TEMPLATE_BASE = '/spark-template-main-70614e8'
 
-// Static list of shadcn/ui component names (derived from TEMPLATE_FILES, src/components/ui/)
-const COMPONENT_FILES = [
-  'accordion', 'alert', 'alert-dialog', 'aspect-ratio', 'avatar', 'badge',
-  'breadcrumb', 'button', 'calendar', 'card', 'carousel', 'chart', 'checkbox',
-  'collapsible', 'command', 'context-menu', 'dialog', 'drawer', 'dropdown-menu',
-  'form', 'hover-card', 'input', 'input-otp', 'label', 'menubar',
-  'navigation-menu', 'pagination', 'popover', 'progress', 'radio-group',
-  'resizable', 'scroll-area', 'select', 'separator', 'sheet', 'sidebar',
-  'skeleton', 'slider', 'sonner', 'switch', 'table', 'tabs', 'textarea',
-  'toggle', 'toggle-group', 'tooltip',
-]
-
-// Static list of utility module names (derived from TEMPLATE_FILES, src/lib/)
-const UTILITY_FILES = ['utils', 'code-formatter', 'export', 'syntax-highlighter']
-
-/**
- * Returns a structured manifest of the Spark template for LLM prompt injection.
- * This is a pure, synchronous function — no network requests.
- * Replaces the full-file-content injection pattern from getTemplateStructureDescription().
- */
-export function loadTemplateManifest(): TemplateManifest {
-  return {
-    availableComponents: COMPONENT_FILES,
-    availableUtilities: UTILITY_FILES,
-    allowedImports: ALLOWED_IMPORTS,
-    manifest: TEMPLATE_MANIFEST,
-  }
-}
-
 const TEMPLATE_FILES = [
   // App entry points
   { path: 'src/App.tsx', language: 'typescript' },
@@ -54,6 +25,9 @@ const TEMPLATE_FILES = [
   { path: 'src/vite-end.d.ts', language: 'typescript' },
   // Lib & hooks
   { path: 'src/lib/utils.ts', language: 'typescript' },
+  { path: 'src/lib/code-formatter.ts', language: 'typescript' },
+  { path: 'src/lib/export.ts', language: 'typescript' },
+  { path: 'src/lib/syntax-highlighter.ts', language: 'typescript' },
   { path: 'src/hooks/use-mobile.ts', language: 'typescript' },
   // Styles
   { path: 'src/styles/theme.css', language: 'css' },
@@ -113,6 +87,36 @@ const TEMPLATE_FILES = [
   { path: 'components.json', language: 'json' },
   { path: 'theme.json', language: 'json' },
 ]
+
+/**
+ * Component names derived from TEMPLATE_FILES entries under src/components/ui/.
+ * Automatically stays in sync when new entries are added to TEMPLATE_FILES.
+ */
+const COMPONENT_FILES: string[] = TEMPLATE_FILES
+  .filter(f => f.path.startsWith('src/components/ui/'))
+  .map(f => f.path.replace('src/components/ui/', '').replace(/\.tsx$/, ''))
+
+/**
+ * Utility module names derived from TEMPLATE_FILES entries under src/lib/.
+ * Automatically stays in sync when new lib entries are added to TEMPLATE_FILES.
+ */
+const UTILITY_FILES: string[] = TEMPLATE_FILES
+  .filter(f => f.path.startsWith('src/lib/') && f.path.endsWith('.ts'))
+  .map(f => f.path.replace('src/lib/', '').replace(/\.ts$/, ''))
+
+/**
+ * Returns a structured manifest of the Spark template for LLM prompt injection.
+ * This is a pure, synchronous function — no network requests.
+ * Replaces the full-file-content injection pattern from getTemplateStructureDescription().
+ */
+export function loadTemplateManifest(): TemplateManifest {
+  return {
+    availableComponents: COMPONENT_FILES,
+    availableUtilities: UTILITY_FILES,
+    allowedImports: ALLOWED_IMPORTS,
+    manifest: TEMPLATE_MANIFEST,
+  }
+}
 
 export async function loadTemplateFiles(): Promise<TemplateFile[]> {
   const files: TemplateFile[] = []

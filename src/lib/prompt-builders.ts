@@ -66,7 +66,12 @@ export function selectContextFiles(
 
 export interface BuildSystemPromptOptions {
   templateManifest?: TemplateManifest
-  outputFormat?: 'json' | 'streaming' | 'none'
+  /**
+   * Controls whether OUTPUT_FORMAT_RULES are appended to the system prompt.
+   *   'json'  — append the standard JSON output format rules (default)
+   *   'none'  — omit OUTPUT_FORMAT_RULES (use when the task prompt defines its own format)
+   */
+  outputFormat?: 'json' | 'none'
 }
 
 export interface BuildGeneratePromptOptions {
@@ -267,7 +272,7 @@ NEVER MODIFY — FORBIDDEN FILES: ${forbiddenFilesLine}
 ALLOWED IMPORTS: ${allowedImportsLine}`
 
   const templateSection = templateManifest
-    ? `TEMPLATE MANIFEST:\n${templateManifest.manifest}\n\nAVAILABLE COMPONENTS: ${templateManifest.availableComponents.join(', ')}\nALLOWED IMPORTS: ${templateManifest.allowedImports.join(', ')}`
+    ? `TEMPLATE MANIFEST:\n${templateManifest.manifest}\n\nAVAILABLE COMPONENTS: ${templateManifest.availableComponents.join(', ')}\nAVAILABLE UTILITIES: ${templateManifest.availableUtilities.join(', ')}\nALLOWED IMPORTS: ${templateManifest.allowedImports.join(', ')}\n\n${fileContractSection}`
     : `TEMPLATE OVERVIEW:
 The Spark template is a React + TypeScript + Vite app with:
 - shadcn/ui v4 components (pre-installed in @/components/ui/)
@@ -354,11 +359,12 @@ export function buildRefinePrompt({
   currentFiles,
   contextLevel = 'standard',
 }: BuildRefinePromptOptions): string {
-  // For backward compatibility: when no contextLevel is given, the original filter is preserved
-  // (App.tsx + index.css + custom components, no ui/). That maps to 'full' minus ui/ —
-  // which is exactly what selectContextFiles('full') does.
-  // When contextLevel is explicitly 'standard', only App.tsx + index.css are included.
-  // When contextLevel is 'minimal', no file contents are included.
+  // Context level controls how much file content is included:
+  //   'standard' (default): App.tsx + index.css only — appropriate for most refinements
+  //   'full':               all custom files (App.tsx, index.css, custom components, no ui/)
+  //   'minimal':            no file contents — only original prompt + refinement text
+  // Note: callers are responsible for pre-filtering currentFiles via selectContextFiles()
+  // before passing them here. The contextLevel passed in must match the filter already applied.
   const filesToShow = contextLevel === 'minimal'
     ? []
     : selectContextFiles(contextLevel, currentFiles)
