@@ -12,7 +12,7 @@ interface GenerationHistoryProps {
   generations: Generation[]
   onSelect: (generation: Generation) => void
   onContinue: (generation: Generation) => void
-  currentId: string
+  currentId?: string
 }
 
 export function GenerationHistory({ generations, onSelect, onContinue, currentId }: GenerationHistoryProps) {

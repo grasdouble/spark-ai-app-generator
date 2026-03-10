@@ -8,7 +8,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/components/ui/resizable'
-import { Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal, DownloadSimple, Key, PaperPlaneTilt, Plus } from '@phosphor-icons/react'
+import { Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal, DownloadSimple, Key, PaperPlaneTilt, Plus, ClockClockwise } from '@phosphor-icons/react'
 import { useLocalStorage } from '@/hooks/use-local-storage'
 import { useGenerationEngine } from '@/hooks/use-generation-engine'
 import { useTemplateFiles } from '@/hooks/use-template-files'
@@ -79,6 +79,7 @@ export default function App() {
   const [selectedConfigId, setSelectedConfigId] = useState<string>('intermediate')
   const [isLoadingConfigs, setIsLoadingConfigs] = useState(false)
   const [refinementInput, setRefinementInput] = useState('')
+  const [showHistoryOnly, setShowHistoryOnly] = useState(false)
 
   // ── Template loading (Story 2.6) ────────────────────────────────────────────
   const { templateFiles, templateManifest, isLoadingTemplate } = useTemplateFiles()
@@ -359,6 +360,12 @@ export default function App() {
     setSuggestions([])
     setSelectedFile(null)
     setRefinementInput('')
+    setShowHistoryOnly(false)
+  }
+
+  const handleShowHistory = () => {
+    setShowHistoryOnly(true)
+    setActiveTab('history')
   }
 
   const handleContinueGeneration = (generation: Generation) => {
@@ -366,6 +373,7 @@ export default function App() {
     setPrompt(generation.prompt)
     if (generation.files.length > 0) setSelectedFile(generation.files[0].path)
     setActiveTab('code')
+    setShowHistoryOnly(false)
     toast.success('Session loaded')
   }
 
@@ -376,6 +384,7 @@ export default function App() {
       setSelectedFile(generation.files[0].path)
     }
     setActiveTab('code')
+    setShowHistoryOnly(false)
   }
 
   const handleExport = async () => {
@@ -460,6 +469,18 @@ export default function App() {
             <h1 className="text-xl font-bold tracking-tight">Spark</h1>
           </div>
           <div className="flex items-center gap-3">
+            {(generations && generations.length > 0) && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleShowHistory}
+                disabled={isGenerating}
+                className="gap-1.5"
+              >
+                <ClockClockwise size={15} weight="bold" />
+                History
+              </Button>
+            )}
             {currentGeneration && (
               <Button
                 variant="outline"
@@ -606,19 +627,19 @@ export default function App() {
           </div>
         )}
 
-        {currentGeneration && (
+        {(currentGeneration || showHistoryOnly) && (
           <Tabs value={activeTab} onValueChange={setActiveTab}>
             <div className="flex items-center justify-between mb-4">
               <TabsList className="grid w-full max-w-2xl grid-cols-4">
-                <TabsTrigger value="code">
+                <TabsTrigger value="code" disabled={!currentGeneration}>
                   <Code size={18} weight="duotone" className="mr-2" />
                   Code
                 </TabsTrigger>
-                <TabsTrigger value="preview">
+                <TabsTrigger value="preview" disabled={!currentGeneration}>
                   <Eye size={18} weight="duotone" className="mr-2" />
                   Preview
                 </TabsTrigger>
-                <TabsTrigger value="split">
+                <TabsTrigger value="split" disabled={!currentGeneration}>
                   <SplitHorizontal size={18} weight="duotone" className="mr-2" />
                   Split
                 </TabsTrigger>
@@ -627,96 +648,116 @@ export default function App() {
                   History
                 </TabsTrigger>
               </TabsList>
-              <Button 
-                onClick={handleExport}
-                variant="outline"
-                className="ml-4"
-              >
-                <DownloadSimple size={18} weight="bold" className="mr-2" />
-                Export ZIP
-              </Button>
+              {currentGeneration && (
+                <Button 
+                  onClick={handleExport}
+                  variant="outline"
+                  className="ml-4"
+                >
+                  <DownloadSimple size={18} weight="bold" className="mr-2" />
+                  Export ZIP
+                </Button>
+              )}
             </div>
 
             <TabsContent value="code" className="mt-6">
-              <Card className="overflow-hidden">
-                <ResizablePanelGroup direction="horizontal" className="h-[700px]">
-                  <ResizablePanel defaultSize={25} minSize={15} maxSize={40}>
-                    <div className="bg-card/50 flex flex-col h-full">
-                      <div className="p-4 border-b border-border shrink-0">
-                        <h3 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground flex items-center gap-2">
-                          <Code size={16} weight="duotone" />
-                          Files
-                        </h3>
+              {currentGeneration ? (
+                <Card className="overflow-hidden">
+                  <ResizablePanelGroup direction="horizontal" className="h-[700px]">
+                    <ResizablePanel defaultSize={25} minSize={15} maxSize={40}>
+                      <div className="bg-card/50 flex flex-col h-full">
+                        <div className="p-4 border-b border-border shrink-0">
+                          <h3 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground flex items-center gap-2">
+                            <Code size={16} weight="duotone" />
+                            Files
+                          </h3>
+                        </div>
+                        <ScrollArea className="flex-1">
+                          <FileTree
+                            files={currentGeneration.files}
+                            selectedFile={selectedFile}
+                            onSelectFile={setSelectedFile}
+                          />
+                        </ScrollArea>
                       </div>
-                      <ScrollArea className="flex-1">
+                    </ResizablePanel>
+                    <ResizableHandle withHandle />
+                    <ResizablePanel defaultSize={75}>
+                      <div className="flex-1 min-w-0 overflow-hidden flex flex-col h-full">
+                        {selectedFile ? (
+                          <CodeViewer
+                            file={currentGeneration.files.find(f => f.path === selectedFile)!}
+                            onSave={(newContent) => handleFileEdit(selectedFile, newContent)}
+                          />
+                        ) : (
+                          <div className="h-full flex items-center justify-center text-muted-foreground">
+                            Select a file to view its contents
+                          </div>
+                        )}
+                      </div>
+                    </ResizablePanel>
+                  </ResizablePanelGroup>
+                </Card>
+              ) : (
+                <Card className="p-12 text-center">
+                  <p className="text-muted-foreground">No generation to display</p>
+                </Card>
+              )}
+            </TabsContent>
+
+            <TabsContent value="preview" className="mt-6">
+              {currentGeneration ? (
+                <Card className="overflow-hidden h-[700px]">
+                  <LivePreview files={currentGeneration.files} />
+                </Card>
+              ) : (
+                <Card className="p-12 text-center">
+                  <p className="text-muted-foreground">No generation to preview</p>
+                </Card>
+              )}
+            </TabsContent>
+
+            <TabsContent value="split" className="mt-6">
+              {currentGeneration ? (
+                <div className="grid lg:grid-cols-2 gap-4 h-[700px]">
+                  <Card className="overflow-hidden flex flex-col">
+                    <div className="flex items-center justify-between p-4 border-b border-border bg-card/50">
+                      <h3 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground flex items-center gap-2">
+                        <Code size={18} weight="duotone" />
+                        Code
+                      </h3>
+                    </div>
+                    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                      <div className="shrink-0 max-h-[200px] overflow-y-auto border-b border-border">
                         <FileTree
                           files={currentGeneration.files}
                           selectedFile={selectedFile}
                           onSelectFile={setSelectedFile}
                         />
-                      </ScrollArea>
+                      </div>
+                      <div className="flex-1 min-h-0 overflow-hidden">
+                        {selectedFile ? (
+                          <CodeViewer
+                            file={currentGeneration.files.find(f => f.path === selectedFile)!}
+                            onSave={(newContent) => handleFileEdit(selectedFile, newContent)}
+                          />
+                        ) : (
+                          <div className="h-full flex items-center justify-center text-muted-foreground">
+                            Select a file to view its contents
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </ResizablePanel>
-                  <ResizableHandle withHandle />
-                  <ResizablePanel defaultSize={75}>
-                    <div className="flex-1 min-w-0 overflow-hidden flex flex-col h-full">
-                      {selectedFile ? (
-                        <CodeViewer
-                          file={currentGeneration.files.find(f => f.path === selectedFile)!}
-                          onSave={(newContent) => handleFileEdit(selectedFile, newContent)}
-                        />
-                      ) : (
-                        <div className="h-full flex items-center justify-center text-muted-foreground">
-                          Select a file to view its contents
-                        </div>
-                      )}
-                    </div>
-                  </ResizablePanel>
-                </ResizablePanelGroup>
-              </Card>
-            </TabsContent>
-
-            <TabsContent value="preview" className="mt-6">
-              <Card className="overflow-hidden h-[700px]">
-                <LivePreview files={currentGeneration.files} />
-              </Card>
-            </TabsContent>
-
-            <TabsContent value="split" className="mt-6">
-              <div className="grid lg:grid-cols-2 gap-4 h-[700px]">
-                <Card className="overflow-hidden flex flex-col">
-                  <div className="flex items-center justify-between p-4 border-b border-border bg-card/50">
-                    <h3 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground flex items-center gap-2">
-                      <Code size={18} weight="duotone" />
-                      Code
-                    </h3>
-                  </div>
-                  <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                    <div className="shrink-0 max-h-[200px] overflow-y-auto border-b border-border">
-                      <FileTree
-                        files={currentGeneration.files}
-                        selectedFile={selectedFile}
-                        onSelectFile={setSelectedFile}
-                      />
-                    </div>
-                    <div className="flex-1 min-h-0 overflow-hidden">
-                      {selectedFile ? (
-                        <CodeViewer
-                          file={currentGeneration.files.find(f => f.path === selectedFile)!}
-                          onSave={(newContent) => handleFileEdit(selectedFile, newContent)}
-                        />
-                      ) : (
-                        <div className="h-full flex items-center justify-center text-muted-foreground">
-                          Select a file to view its contents
-                        </div>
-                      )}
-                    </div>
-                  </div>
+                  </Card>
+                  <Card className="overflow-hidden">
+                    <LivePreview files={currentGeneration.files} />
+                  </Card>
+                </div>
+              ) : (
+                <Card className="p-12 text-center">
+                  <p className="text-muted-foreground">No generation to display</p>
                 </Card>
-                <Card className="overflow-hidden">
-                  <LivePreview files={currentGeneration.files} />
-                </Card>
-              </div>
+              )}
             </TabsContent>
 
             <TabsContent value="history" className="mt-6">
@@ -724,13 +765,13 @@ export default function App() {
                 generations={generations || []}
                 onSelect={handleViewGeneration}
                 onContinue={handleContinueGeneration}
-                currentId={currentGeneration.id}
+                currentId={currentGeneration?.id}
               />
             </TabsContent>
           </Tabs>
         )}
 
-        {!currentGeneration && !isGenerating && (
+        {!currentGeneration && !isGenerating && !showHistoryOnly && (
           <Card className="p-12 text-center space-y-4">
             <Sparkle size={64} weight="duotone" className="mx-auto text-muted-foreground animate-pulse-glow" />
             <div className="space-y-2">
