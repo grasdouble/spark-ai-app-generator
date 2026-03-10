@@ -61,8 +61,8 @@ describe('buildSystemPrompt — persistence rules (Story 3.5)', () => {
     expect(prompt).toContain('NEVER use useLocalStorage')
   })
 
-  it('persistence rules appear when outputFormat is streaming', () => {
-    const prompt = buildSystemPrompt({ outputFormat: 'streaming' })
+  it('persistence rules appear when outputFormat is none', () => {
+    const prompt = buildSystemPrompt({ outputFormat: 'none' })
     expect(prompt).toContain('useKV')
     expect(prompt).toContain('NEVER use useLocalStorage')
   })
@@ -94,8 +94,8 @@ describe('buildSystemPrompt — general structure', () => {
     expect(result).toContain('Return ONLY a valid JSON object')
   })
 
-  it('does NOT include OUTPUT_FORMAT_RULES when outputFormat is streaming', () => {
-    const result = buildSystemPrompt({ outputFormat: 'streaming' })
+  it('does NOT include OUTPUT_FORMAT_RULES when outputFormat is none', () => {
+    const result = buildSystemPrompt({ outputFormat: 'none' })
     expect(result).not.toContain('Return ONLY a valid JSON object')
   })
 

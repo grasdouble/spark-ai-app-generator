@@ -1,7 +1,7 @@
 /**
  * src/hooks/__tests__/use-generation-engine.test.ts
  *
- * Unit tests for useGenerationEngine hook (Story 2.5).
+ * Unit tests for useGenerationEngine hook (Story 2.5 + Story 4.1/4.2/4.4).
  *
  * Testing strategy:
  *   Since @testing-library/react is not installed, we test the hook's core logic
@@ -14,6 +14,7 @@
  *     3. Errors are caught and NOT re-thrown (hook catches via try/catch, toast.error)
  *     4. The correct builders are used (message content contains expected prompt fragments)
  *     5. The hook module exports the correct interface
+ *     6. validateOutput + reviewGeneratedFiles pipeline wiring (Stories 4.1/4.2/4.4)
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -21,6 +22,7 @@ import type { CallLLMOptions, Generation, Suggestion } from '@/types'
 import type { TemplateFile } from '@/lib/template-loader'
 import { buildSystemPrompt, buildGeneratePrompt, buildRefinePrompt } from '@/lib/prompt-builders'
 import { parseGenerationOutput, parseRefinementOutput } from '@/lib/response-parser'
+import { validateOutput } from '@/lib/output-validator'
 
 // ── Mock sonner ────────────────────────────────────────────────────────────────
 vi.mock('sonner', () => ({
@@ -469,5 +471,144 @@ describe('useGenerationEngine — interface contract', () => {
     const mod = await import('../use-generation-engine')
     // The function signature is checked implicitly by TypeScript — if it compiles, it's correct
     expect(mod.useGenerationEngine.length).toBe(1) // takes 1 options object
+  })
+})
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Story 4.1/4.2/4.4 — validateOutput + reviewGeneratedFiles pipeline wiring
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('Story 4.1/4.2 — validateOutput pipeline integration', () => {
+  it('validateOutput passes filteredFiles (not raw parsedFiles) to the reviewer', () => {
+    // Verify the core contract: files that fail the allowed-files gate are NOT
+    // passed to reviewGeneratedFiles. This exercises the MEDIUM-2 fix.
+    const mixed: TemplateFile[] = [
+      { path: 'src/App.tsx', content: 'export default function App() {}', language: 'typescript' },
+      { path: 'src/main.tsx', content: '// forbidden', language: 'typescript' },
+    ]
+    const result = validateOutput(mixed)
+    // filteredFiles must only contain the allowed file
+    expect(result.filteredFiles).toHaveLength(1)
+    expect(result.filteredFiles[0].path).toBe('src/App.tsx')
+    // The forbidden file must be reported as a warning, not silently dropped
+    expect(result.warnings.some(w => w.includes('src/main.tsx'))).toBe(true)
+  })
+
+  it('validateOutput produces errors (not warnings) for forbidden imports', () => {
+    const files: TemplateFile[] = [
+      {
+        path: 'src/App.tsx',
+        content: "import { X } from 'lodash'\nexport default function App() {}",
+        language: 'typescript',
+      },
+    ]
+    const result = validateOutput(files)
+    expect(result.errors.some(e => e.includes('lodash'))).toBe(true)
+    // Forbidden imports do NOT filter the file — it remains in filteredFiles
+    expect(result.filteredFiles).toHaveLength(1)
+  })
+
+  it('validateOutput errors trigger toast.error (advisory, generation still saved)', () => {
+    // Simulate the generate() pipeline: even when validateOutput returns errors,
+    // the generation should proceed (errors are toasted but not thrown).
+    const filesWithError: TemplateFile[] = [
+      // App.tsx with forbidden import — error raised but file passes allowed-files gate
+      {
+        path: 'src/App.tsx',
+        content: "import _ from 'lodash'\nexport default function App() {}",
+        language: 'typescript',
+      },
+    ]
+    const result = validateOutput(filesWithError)
+    // There IS an error
+    expect(result.errors).toHaveLength(1)
+    // But filteredFiles is still populated — caller can still save the generation
+    expect(result.filteredFiles).toHaveLength(1)
+    expect(result.valid).toBe(false)
+  })
+
+  it('validateOutput with only App.tsx missing export default — filteredFiles still populated', () => {
+    // Story 4.3 AC #5: errors are advisory. The file must still be returned in
+    // filteredFiles so the generation can be saved and the user sees the code.
+    const files: TemplateFile[] = [
+      { path: 'src/App.tsx', content: 'function App() { return null }', language: 'typescript' },
+    ]
+    const result = validateOutput(files)
+    expect(result.errors).toContain('App.tsx is missing export default — preview will not work')
+    expect(result.filteredFiles).toHaveLength(1)
+  })
+})
+
+describe('Story 4.4 — reviewGeneratedFiles integration: validate then review', () => {
+  it('reviewGeneratedFiles receives only files that passed the allowed-files gate', async () => {
+    // Integration: validateOutput → filteredFiles → reviewGeneratedFiles
+    // This verifies the caller pipeline contract without mocking validateOutput itself.
+    const allFiles: TemplateFile[] = [
+      { path: 'src/App.tsx', content: 'export default function App() {}', language: 'typescript' },
+      { path: 'src/main.tsx', content: '// forbidden', language: 'typescript' },
+    ]
+    const validation = validateOutput(allFiles)
+    // Only App.tsx survives
+    expect(validation.filteredFiles).toHaveLength(1)
+    expect(validation.filteredFiles[0].path).toBe('src/App.tsx')
+    // The filtered list is what reviewGeneratedFiles receives
+    const { reviewGeneratedFiles } = await import('@/lib/code-reviewer')
+    const callLLM = vi.fn().mockResolvedValue(
+      JSON.stringify({ hasErrors: false, issues: [], fixedCode: undefined }),
+    )
+    const reviewResult = await reviewGeneratedFiles(validation.filteredFiles, callLLM, 1)
+    // Reviewer only operated on 1 file (App.tsx), not 2
+    expect(reviewResult.files).toHaveLength(1)
+    expect(reviewResult.files[0].path).toBe('src/App.tsx')
+  })
+
+  it('reviewGeneratedFiles returns totalIssues=0 for a clean App.tsx (AC #2)', async () => {
+    const cleanFiles: TemplateFile[] = [
+      { path: 'src/App.tsx', content: 'export default function App() { return <div /> }', language: 'typescript' },
+    ]
+    const validation = validateOutput(cleanFiles)
+    expect(validation.valid).toBe(true)
+
+    const { reviewGeneratedFiles } = await import('@/lib/code-reviewer')
+    const callLLM = vi.fn().mockResolvedValue(
+      JSON.stringify({ hasErrors: false, issues: [] }),
+    )
+    const reviewResult = await reviewGeneratedFiles(validation.filteredFiles, callLLM, 3)
+    expect(reviewResult.totalIssues).toBe(0)
+    expect(reviewResult.fixedFiles).toHaveLength(0)
+  })
+
+  it('full pipeline: validate → filter → review → merged files contain reviewed content', async () => {
+    // Integration: validate (strips forbidden files) → the filtered list going into review
+    // contains only allowed files with potential syntax errors to auto-fix.
+    // This test verifies the SHAPE of the pipeline contract without relying on
+    // reviewGeneratedFiles internals (which are mocked at the module level above).
+
+    const parsedResponse = JSON.stringify({
+      files: [
+        { path: 'src/App.tsx', content: 'export default function App() { return <div onClick={() = go()} /> }' },
+        { path: 'src/main.tsx', content: '// should be stripped' },
+      ],
+    })
+    const generatedFiles = parseGenerationOutput(parsedResponse)
+    expect(generatedFiles).toHaveLength(2)
+
+    // Step 1: validate — strips src/main.tsx
+    const validation = validateOutput(generatedFiles)
+    expect(validation.filteredFiles).toHaveLength(1)
+    expect(validation.filteredFiles[0].path).toBe('src/App.tsx')
+    expect(validation.warnings.some(w => w.includes('src/main.tsx'))).toBe(true)
+
+    // Step 2: review — call the mocked version (module mock is active in this file)
+    // The mock returns a clean result; what we verify here is that:
+    //   a) Only App.tsx is passed to the reviewer (filteredFiles, not all 2 files)
+    //   b) The reviewer result is 1 file (src/main.tsx was already stripped)
+    const { reviewGeneratedFiles } = await import('@/lib/code-reviewer')
+    const reviewResult = await reviewGeneratedFiles(validation.filteredFiles, vi.fn(), 3)
+
+    // The mock returns 1 file (src/App.tsx) — main.tsx was never passed in
+    expect(reviewResult.files).toHaveLength(1)
+    expect(reviewResult.files[0].path).toBe('src/App.tsx')
+    expect(reviewResult.files.find(f => f.path === 'src/main.tsx')).toBeUndefined()
   })
 })

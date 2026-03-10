@@ -204,6 +204,6 @@ export async function reviewGeneratedFiles(
     files: currentFiles,
     totalIssues,
     fixedFiles: Array.from(fixedFiles),
-    passes: passNumber
+    passes: Math.min(passNumber, maxPasses),
   }
 }

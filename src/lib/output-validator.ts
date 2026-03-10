@@ -256,7 +256,28 @@ export function validateOutput(files: TemplateFile[]): ValidationResult {
 
   // Step 1: Filter forbidden files + collect warnings
   const { valid: allowedFiles, warnings: fileWarnings } = checkAllowedFiles(files)
-  warnings.push(...fileWarnings)
+
+  // Step 4 (computed early): targeted warnings for exact-match forbidden files.
+  // We compute these first so we can de-duplicate against the generic warnings.
+  const forbiddenWarnings = checkForbiddenFiles(files)
+
+  // Build a set of paths that already have a targeted warning, to avoid emitting
+  // both a generic "not in allowed output files" warning AND a targeted one for
+  // the same file (e.g. src/main.tsx would otherwise appear twice).
+  const exactForbiddenPaths = new Set(
+    FORBIDDEN_OUTPUT_FILES.filter(e => !e.endsWith('/'))
+  )
+  for (const w of fileWarnings) {
+    // Only add the generic warning when the file does NOT have a targeted warning
+    // (i.e. it was rejected by the allowed-files gate but is NOT an exact forbidden entry)
+    const isExactForbidden = [...exactForbiddenPaths].some(p => w.includes(p))
+    if (!isExactForbidden) {
+      warnings.push(w)
+    }
+  }
+
+  // Targeted warnings come after any remaining generic ones
+  warnings.push(...forbiddenWarnings)
 
   // Step 2: Check forbidden imports on the surviving files
   const importErrors = checkForbiddenImports(allowedFiles)
@@ -265,10 +286,6 @@ export function validateOutput(files: TemplateFile[]): ValidationResult {
   // Step 3: Check App.tsx contract (on filtered files)
   const contractErrors = checkAppTsxContract(allowedFiles)
   errors.push(...contractErrors)
-
-  // Step 4: Check for specific forbidden files in original list (targeted warnings)
-  const forbiddenWarnings = checkForbiddenFiles(files)
-  warnings.push(...forbiddenWarnings)
 
   return {
     valid: errors.length === 0,

@@ -50,7 +50,7 @@ export const ALLOWED_IMPORTS: string[] = [
   'react',
   'sonner',
   '@/components/ui/',
-  '@/lib/utils',
+  '@/lib/', // prefix match: utils, code-formatter, export, syntax-highlighter
   '@/hooks/',
   '@github/spark/hooks',
 ]

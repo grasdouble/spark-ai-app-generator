@@ -41,8 +41,8 @@ describe('buildSystemPrompt (Story 2.2)', () => {
     expect(result).toContain(OUTPUT_FORMAT_RULES)
   })
 
-  it('does NOT contain OUTPUT_FORMAT_RULES when outputFormat is streaming', () => {
-    const result = buildSystemPrompt({ outputFormat: 'streaming' })
+  it('does NOT contain OUTPUT_FORMAT_RULES when outputFormat is none', () => {
+    const result = buildSystemPrompt({ outputFormat: 'none' })
     expect(result).not.toContain(OUTPUT_FORMAT_RULES)
   })
 

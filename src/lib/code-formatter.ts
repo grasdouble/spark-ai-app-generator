@@ -130,7 +130,7 @@ function fixMissingImports(code: string): FormattingResult {
   const hasUseMemo = /useMemo/.test(fixedCode)
   
   if (!hasReactImport && (hasUseState || hasUseEffect || hasUseRef || hasUseCallback || hasUseMemo)) {
-    const hooks = []
+    const hooks: string[] = []
     if (hasUseState) hooks.push('useState')
     if (hasUseEffect) hooks.push('useEffect')
     if (hasUseRef) hooks.push('useRef')

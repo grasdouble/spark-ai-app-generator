@@ -1,4 +1,4 @@
-# generated: 2026-03-09 (updated: 2026-03-10 — epic-3 code review completed, all stories done)
+# generated: 2026-03-09 (updated: 2026-03-10 — epic-4 code review completed, all stories done)
 # project: github-spark-clone
 # project_key: NOKEY
 # tracking_system: file-system
@@ -80,11 +80,11 @@ development_status:
   # EPIC 4 — Local Validation & File Contract Enforcement
   # Priority: 4 (High) | FRs: FR7, FR13 | NFRs: NFR2
   # ─────────────────────────────────────────────────────────────────────────────
-  epic-4: in-progress
-  4-1-create-output-validator-ts-service: review
-  4-2-implement-allowed-files-and-forbidden-imports-check: review
-  4-3-implement-export-default-and-file-contract-validation: review
-  4-4-re-enable-code-reviewer-for-initial-generation: review
+  epic-4: done
+  4-1-create-output-validator-ts-service: done
+  4-2-implement-allowed-files-and-forbidden-imports-check: done
+  4-3-implement-export-default-and-file-contract-validation: done
+  4-4-re-enable-code-reviewer-for-initial-generation: done
   epic-4-retrospective: optional
 
   # ─────────────────────────────────────────────────────────────────────────────

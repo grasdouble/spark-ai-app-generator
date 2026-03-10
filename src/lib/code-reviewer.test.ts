@@ -231,4 +231,20 @@ describe('reviewGeneratedFiles — multi-pass', () => {
     // callLLM should be called exactly maxPasses times (once per pass, since there's 1 TS file)
     expect((callLLM as ReturnType<typeof vi.fn>).mock.calls.length).toBe(maxPasses)
   })
+
+  it('passes equals maxPasses when the limit is reached (no off-by-one)', async () => {
+    // LOW-4 fix: when maxPasses is exhausted the for-loop increments passNumber past
+    // the limit before exiting. passes must be clamped to maxPasses, not maxPasses + 1.
+    const callLLM = makeFixingLLMReview('still broken: onClick={() = foo()}')
+    const file = {
+      path: 'src/App.tsx',
+      content: 'export default function App() { return <div onClick={() = foo()} /> }',
+      language: 'typescript',
+    }
+
+    const maxPasses = 2
+    const result = await reviewGeneratedFiles([file], callLLM, maxPasses)
+
+    expect(result.passes).toBe(maxPasses) // must NOT be maxPasses + 1
+  })
 })

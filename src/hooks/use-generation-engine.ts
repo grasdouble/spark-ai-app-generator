@@ -217,8 +217,19 @@ export function useGenerationEngine({
         return
       }
 
-      toast.info('Reviewing refined code...')
-      const reviewResult = await reviewGeneratedFiles(parsedFiles, callLLMForReview, 3)
+      // Story 4.1/4.2: post-refinement validation (advisory — no LLM calls)
+      const validation = validateOutput(parsedFiles)
+      if (validation.errors.length > 0) {
+        validation.errors.forEach(err => toast.error(err))
+      }
+      if (validation.warnings.length > 0) {
+        validation.warnings.forEach(warn => {
+          console.warn('[output-validator]', warn)
+          toast.warning(warn)
+        })
+      }
+
+      const reviewResult = await reviewGeneratedFiles(validation.filteredFiles, callLLMForReview, 3)
       if (reviewResult.totalIssues > 0) {
         toast.success(
           `Fixed ${reviewResult.totalIssues} syntax issue(s) in ${reviewResult.fixedFiles.length} file(s)`,
@@ -300,8 +311,19 @@ export function useGenerationEngine({
         return
       }
 
-      toast.info('Reviewing improved code for errors...')
-      const reviewResult = await reviewGeneratedFiles(parsedFiles, callLLMForReview, 3)
+      // Story 4.1/4.2: post-generation validation (advisory — no LLM calls)
+      const validation = validateOutput(parsedFiles)
+      if (validation.errors.length > 0) {
+        validation.errors.forEach(err => toast.error(err))
+      }
+      if (validation.warnings.length > 0) {
+        validation.warnings.forEach(warn => {
+          console.warn('[output-validator]', warn)
+          toast.warning(warn)
+        })
+      }
+
+      const reviewResult = await reviewGeneratedFiles(validation.filteredFiles, callLLMForReview, 3)
 
       if (reviewResult.totalIssues > 0) {
         if (reviewResult.passes > 1) {

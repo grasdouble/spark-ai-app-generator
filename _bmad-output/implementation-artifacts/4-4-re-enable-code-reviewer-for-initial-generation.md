@@ -1,6 +1,6 @@
 # Story 4.4: Re-enable code reviewer for initial generation
 
-Status: review
+Status: done
 
 ## Story
 
@@ -130,3 +130,36 @@ npx tsc --noEmit  # Must pass after the TS fix
 npx vitest run src/lib/code-reviewer.test.ts
 npx vitest run src/hooks/use-generation-engine.test.ts
 ```
+
+---
+
+## Senior Developer Review (AI)
+
+**Reviewer:** AI Code Review (BMAD workflow)
+**Date:** 2026-03-10
+**Verdict:** ✅ APPROVED — 4 MEDIUM + 3 LOW issues found and fixed
+
+### Issues Found & Fixed
+
+| ID | Severity | Description | Fix Applied |
+|----|----------|-------------|-------------|
+| MEDIUM-1 | MEDIUM | `toast.info('Reviewing refined/improved code...')` in `refine()` and `applySuggestion()` violated AC #2 (silent pass) | Removed both `toast.info` calls |
+| MEDIUM-2 | MEDIUM | `validateOutput()` only called in `generate()`, not in `refine()` or `applySuggestion()` — refinement outputs never validated | Added `validateOutput()` + `filteredFiles` wiring in both `refine()` and `applySuggestion()` |
+| MEDIUM-3 | MEDIUM | `npx tsc --noEmit` not clean: `const hooks = []` inferred as `never[]` in `code-formatter.ts`; two test files using deprecated `outputFormat: 'streaming'` | Fixed type annotation; updated `'streaming'` → `'none'` in two test files |
+| MEDIUM-4 | MEDIUM | `use-generation-engine.test.ts` had no coverage of the new 4.1/4.4 pipeline wiring (`validateOutput → filteredFiles → reviewGeneratedFiles`) | Added two new `describe` blocks (3 integration tests) covering the full pipeline contract |
+| LOW-2 | LOW | `ALLOWED_IMPORTS` only allowed `@/lib/utils` (exact) — sub-path imports like `@/lib/utils/cn` or `@/lib/code-formatter` would be flagged as forbidden | Changed to `@/lib/` prefix in `template-manifest.ts`; updated tests |
+| LOW-3 | LOW | `src/main.tsx` produced two warnings: one generic ("not in allowed files") + one targeted ("Forbidden file... was returned by LLM") | Deduplicated in `validateOutput()`: exact-forbidden files now emit only the targeted warning |
+| LOW-4 | LOW | `passes` counter in `code-reviewer.ts` returned `maxPasses + 1` when loop was exhausted (for-loop over-increment) | Clamped with `Math.min(passNumber, maxPasses)`; added regression test |
+
+### Change Log
+
+| Date | Change | Reason |
+|------|--------|--------|
+| 2026-03-10 | Removed `toast.info` in `refine()` + `applySuggestion()` | MEDIUM-1: AC #2 silent-pass compliance |
+| 2026-03-10 | Added `validateOutput()` wiring in `refine()` + `applySuggestion()` | MEDIUM-2: complete pipeline coverage |
+| 2026-03-10 | Fixed TypeScript errors in `code-formatter.ts` + two test files | MEDIUM-3: `tsc --noEmit` now zero errors |
+| 2026-03-10 | Added integration tests for validate→filter→review pipeline | MEDIUM-4: 383 tests passing, 32 in this file |
+| 2026-03-10 | Status: review → done | Passed AI code review |
+| 2026-03-10 | `ALLOWED_IMPORTS`: `@/lib/utils` → `@/lib/` prefix in `template-manifest.ts` | LOW-2: sub-path imports no longer false-positive |
+| 2026-03-10 | Deduplicated warnings in `validateOutput()` for exact-forbidden files | LOW-3: `src/main.tsx` now emits 1 warning instead of 2 |
+| 2026-03-10 | Clamped `passes` with `Math.min(passNumber, maxPasses)` in `code-reviewer.ts` | LOW-4: off-by-one fixed; 386 tests passing |

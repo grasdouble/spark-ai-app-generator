@@ -157,8 +157,10 @@ describe('ALLOWED_IMPORTS', () => {
     expect(ALLOWED_IMPORTS).toContain('@/components/ui/')
   })
 
-  it('contains @/lib/utils', () => {
-    expect(ALLOWED_IMPORTS).toContain('@/lib/utils')
+  it('contains @/lib/ prefix (covers utils, code-formatter, export, syntax-highlighter)', () => {
+    // LOW-2 fix: @/lib/utils was too narrow — changed to @/lib/ prefix to allow
+    // sub-path imports like @/lib/utils/cn without false-positive forbidden-import errors
+    expect(ALLOWED_IMPORTS).toContain('@/lib/')
   })
 
   it('contains @/hooks/ prefix', () => {

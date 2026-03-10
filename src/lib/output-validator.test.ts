@@ -155,24 +155,34 @@ describe('validateOutput — pure function, no side effects (AC #4, #5)', () => 
 
 describe('Story 4.2 — checkAllowedFiles: forbidden paths are filtered out (AC #1, #4)', () => {
   it('filters out src/main.tsx and adds a warning', () => {
-    // Story 4.3: two warnings now — one generic (checkAllowedFiles) + one targeted (checkForbiddenFiles)
+    // LOW-3 fix: exact-forbidden files now only produce the targeted warning,
+    // not both a generic + targeted one. So main.tsx has exactly 1 warning.
     const files: TemplateFile[] = [
       { path: 'src/main.tsx', content: '// main', language: 'typescript' },
     ]
     const result = validateOutput(files)
     expect(result.filteredFiles).toHaveLength(0)
-    // At least one warning contains the generic "not in allowed output files" message
-    const genericWarning = result.warnings.find(w => w.includes('src/main.tsx') && w.includes('not in allowed output files'))
-    expect(genericWarning).toBeDefined()
+    // The targeted warning replaces the generic one for exact-forbidden files
+    const targetedWarning = result.warnings.find(w =>
+      w.includes('src/main.tsx') && w.includes('was returned by LLM'),
+    )
+    expect(targetedWarning).toBeDefined()
+    // No generic "not in allowed output files" duplicate for exact-forbidden files
+    const genericWarning = result.warnings.find(
+      w => w.includes('src/main.tsx') && w.includes('not in allowed output files'),
+    )
+    expect(genericWarning).toBeUndefined()
   })
 
-  it('warning message uses the exact AC #1 format', () => {
+  it('warning message uses the exact targeted format for exact-forbidden files', () => {
     const files: TemplateFile[] = [
       { path: 'src/main.tsx', content: '', language: 'typescript' },
     ]
     const result = validateOutput(files)
+    // Only the targeted warning is emitted (no generic duplicate)
+    expect(result.warnings).toHaveLength(1)
     expect(result.warnings[0]).toBe(
-      "File src/main.tsx is not in allowed output files — skipped",
+      "Forbidden file 'src/main.tsx' was returned by LLM — stripped",
     )
   })
 
@@ -272,6 +282,31 @@ describe('Story 4.2 — checkForbiddenImports: allowed imports pass (AC #2)', ()
       {
         path: 'src/App.tsx',
         content: "import { cn } from '@/lib/utils'\nexport default function App() {}",
+        language: 'typescript',
+      },
+    ]
+    const result = validateOutput(files)
+    expect(result.errors).toHaveLength(0)
+  })
+
+  it('allows import from @/lib/utils/cn (prefix match — LOW-2 fix)', () => {
+    // @/lib/ is now a prefix — sub-paths like @/lib/utils/cn are accepted
+    const files: TemplateFile[] = [
+      {
+        path: 'src/App.tsx',
+        content: "import { cn } from '@/lib/utils/cn'\nexport default function App() {}",
+        language: 'typescript',
+      },
+    ]
+    const result = validateOutput(files)
+    expect(result.errors).toHaveLength(0)
+  })
+
+  it('allows import from @/lib/code-formatter (prefix match)', () => {
+    const files: TemplateFile[] = [
+      {
+        path: 'src/App.tsx',
+        content: "import { formatCode } from '@/lib/code-formatter'\nexport default function App() {}",
         language: 'typescript',
       },
     ]
