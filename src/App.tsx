@@ -8,6 +8,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/components/ui/resizable'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, DropdownMenuLabel } from '@/components/ui/dropdown-menu'
 import { Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal, DownloadSimple, Key, PaperPlaneTilt, Plus, ClockClockwise } from '@phosphor-icons/react'
 import { useLocalStorage } from '@/hooks/use-local-storage'
 import { useGenerationEngine } from '@/hooks/use-generation-engine'
@@ -18,7 +19,6 @@ import type { Generation, Suggestion, GitHubUser, CallLLMOptions } from '@/types
 import { FileTree } from '@/components/FileTree'
 import { CodeViewer } from '@/components/CodeViewer'
 import { SuggestionCard } from '@/components/SuggestionCard'
-import { GenerationHistory } from '@/components/GenerationHistory'
 import { GenerationLoader } from '@/components/GenerationLoader'
 import { LivePreview } from '@/components/LivePreview'
 import { RefinementHistory } from '@/components/RefinementHistory'
@@ -80,7 +80,6 @@ export default function App() {
   const [selectedConfigId, setSelectedConfigId] = useState<string>('intermediate')
   const [isLoadingConfigs, setIsLoadingConfigs] = useState(false)
   const [refinementInput, setRefinementInput] = useState('')
-  const [showHistoryOnly, setShowHistoryOnly] = useState(false)
 
   // ── Template loading (Story 2.6) ────────────────────────────────────────────
   const { templateFiles, templateManifest, isLoadingTemplate } = useTemplateFiles()
@@ -361,20 +360,6 @@ export default function App() {
     setSuggestions([])
     setSelectedFile(null)
     setRefinementInput('')
-    setShowHistoryOnly(false)
-  }
-
-  const handleShowHistory = () => {
-    setShowHistoryOnly(true)
-  }
-
-  const handleContinueGeneration = (generation: Generation) => {
-    setCurrentGeneration(generation)
-    setPrompt(generation.prompt)
-    if (generation.files.length > 0) setSelectedFile(generation.files[0].path)
-    setActiveTab('code')
-    setShowHistoryOnly(false)
-    toast.success('Session loaded')
   }
 
   const handleViewGeneration = (generation: Generation) => {
@@ -384,7 +369,6 @@ export default function App() {
       setSelectedFile(generation.files[0].path)
     }
     setActiveTab('code')
-    setShowHistoryOnly(false)
   }
 
   const handleExport = async () => {
@@ -470,16 +454,45 @@ export default function App() {
           </div>
           <div className="flex items-center gap-3">
             {(generations && generations.length > 0) && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleShowHistory}
-                disabled={isGenerating}
-                className="gap-1.5"
-              >
-                <ClockClockwise size={15} weight="bold" />
-                History
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={isGenerating}
+                    className="gap-1.5"
+                  >
+                    <ClockClockwise size={15} weight="bold" />
+                    History
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-[400px] max-h-[500px] overflow-y-auto">
+                  <DropdownMenuLabel>Project History</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  {generations.map((gen) => (
+                    <DropdownMenuItem
+                      key={gen.id}
+                      onClick={() => handleViewGeneration(gen)}
+                      className="flex flex-col items-start gap-1 py-3 cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2 w-full">
+                        <Code size={14} weight="duotone" className="text-muted-foreground shrink-0" />
+                        <span className="text-sm font-medium truncate flex-1">
+                          {gen.prompt.slice(0, 50)}{gen.prompt.length > 50 ? '...' : ''}
+                        </span>
+                        {currentGeneration?.id === gen.id && (
+                          <span className="text-xs px-1.5 py-0.5 bg-accent text-accent-foreground rounded">Current</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground pl-6">
+                        <span>{new Date(gen.timestamp).toLocaleDateString()}</span>
+                        <span>•</span>
+                        <span>{gen.files.length} files</span>
+                      </div>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
             )}
             {currentGeneration && (
               <Button
@@ -630,14 +643,7 @@ export default function App() {
           </div>
         )}
 
-        {showHistoryOnly ? (
-          <GenerationHistory
-            generations={generations || []}
-            onSelect={handleViewGeneration}
-            onContinue={handleContinueGeneration}
-            currentId={currentGeneration?.id}
-          />
-        ) : currentGeneration && (
+        {currentGeneration && (
           <Tabs value={activeTab} onValueChange={setActiveTab}>
             <div className="flex items-center justify-between mb-4">
               <TabsList className="grid w-full max-w-md grid-cols-3">
@@ -748,7 +754,7 @@ export default function App() {
           </Tabs>
         )}
 
-        {!currentGeneration && !isGenerating && !showHistoryOnly && (
+        {!currentGeneration && !isGenerating && (
           <Card className="p-12 text-center space-y-4">
             <Sparkle size={64} weight="duotone" className="mx-auto text-muted-foreground animate-pulse-glow" />
             <div className="space-y-2">
