@@ -21,6 +21,7 @@ import { SuggestionCard } from '@/components/SuggestionCard'
 import { GenerationHistory } from '@/components/GenerationHistory'
 import { GenerationLoader } from '@/components/GenerationLoader'
 import { LivePreview } from '@/components/LivePreview'
+import { RefinementHistory } from '@/components/RefinementHistory'
 import { exportAsZip } from '@/lib/export'
 import { computeBackoffMs } from '@/lib/retry'
 import type { ModelConfig } from '@/lib/model-router'
@@ -622,6 +623,9 @@ export default function App() {
                   ))}
                 </div>
               </div>
+            )}
+            {currentGeneration?.refinementHistory && currentGeneration.refinementHistory.length > 0 && (
+              <RefinementHistory items={currentGeneration.refinementHistory} />
             )}
           </div>
         )}

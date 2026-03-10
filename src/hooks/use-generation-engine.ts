@@ -13,7 +13,7 @@
 
 import { useState } from 'react'
 import { toast } from 'sonner'
-import type { Generation, Suggestion, CallLLMOptions } from '@/types'
+import type { Generation, Suggestion, CallLLMOptions, RefinementHistoryItem } from '@/types'
 import type { TemplateFile, TemplateManifest } from '@/lib/template-loader'
 import { buildSystemPrompt, buildRefinePrompt, buildGeneratePrompt, selectContextLevel, selectContextFiles } from '@/lib/prompt-builders'
 import type { ContextLevel } from '@/lib/prompt-builders'
@@ -450,11 +450,19 @@ export function useGenerationEngine({
         }
       })
 
+      const refinementItem: RefinementHistoryItem = {
+        id: Date.now().toString(),
+        prompt: refinement,
+        timestamp: Date.now(),
+        type: 'refinement',
+      }
+
       const generation: Generation = {
         id: Date.now().toString(),
         prompt: `${currentGeneration.prompt}\n\n↳ ${refinement}`,
         files: updatedFiles,
         timestamp: Date.now(),
+        refinementHistory: [...(currentGeneration.refinementHistory || []), refinementItem],
       }
       setCurrentGeneration(generation)
       onGenerationSaved(generation)
@@ -628,11 +636,19 @@ export function useGenerationEngine({
         }
       })
 
+      const refinementItem: RefinementHistoryItem = {
+        id: Date.now().toString(),
+        prompt: `${suggestion.title} - ${suggestion.description}`,
+        timestamp: Date.now(),
+        type: 'suggestion',
+      }
+
       const generation: Generation = {
         id: Date.now().toString(),
         prompt: newPrompt,
         files: updatedFiles,
         timestamp: Date.now(),
+        refinementHistory: [...(currentGeneration.refinementHistory || []), refinementItem],
       }
 
       setCurrentGeneration(generation)

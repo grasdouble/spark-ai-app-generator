@@ -12,12 +12,20 @@ export interface GeneratedFile {
   language: string
 }
 
+export interface RefinementHistoryItem {
+  id: string
+  prompt: string
+  timestamp: number
+  type: 'refinement' | 'suggestion'
+}
+
 export interface Generation {
   id: string
   prompt: string
   files: GeneratedFile[]
   timestamp: number
   suggestions?: string[]
+  refinementHistory?: RefinementHistoryItem[]
 }
 
 export interface Suggestion {
