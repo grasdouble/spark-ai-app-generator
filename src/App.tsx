@@ -80,6 +80,13 @@ export default function App() {
   const [selectedConfigId, setSelectedConfigId] = useState<string>('intermediate')
   const [isLoadingConfigs, setIsLoadingConfigs] = useState(false)
   const [refinementInput, setRefinementInput] = useState('')
+  /**
+   * Id of the RefinementHistoryItem currently displayed.
+   * Null means "latest" (the last item in the list).
+   * Set when the user rolls back to a previous version.
+   * Reset to null when a new refine is applied (which truncates forward history).
+   */
+  const [activeHistoryItemId, setActiveHistoryItemId] = useState<string | null>(null)
 
   // ── Template loading (Story 2.6) ────────────────────────────────────────────
   const { templateFiles, templateManifest, isLoadingTemplate } = useTemplateFiles()
@@ -176,6 +183,8 @@ export default function App() {
     messages,
     onChunk,
     task,
+    onRateLimit,
+    signal,
   }: CallLLMOptions): Promise<string> => {
     // Resolve model ID from the selected config + task
     const resolvedId = task ? resolveModelId(modelConfigs, selectedConfigId, task) : ''
@@ -198,6 +207,7 @@ export default function App() {
           stream: useStream,
           ...(supportsJsonFormat ? { response_format: { type: 'json_object' } } : {}),
         }),
+        signal,
       })
 
       if (RETRYABLE_STATUS_CODES.has(res.status)) {
@@ -212,7 +222,15 @@ export default function App() {
         }
         const retryAfterHeader = res.headers.get('Retry-After')
         const waitMs = computeBackoffMs(attempt, retryAfterHeader, CALL_LLM_BASE_DELAY_MS)
-        await new Promise(resolve => setTimeout(resolve, waitMs))
+        onRateLimit?.(waitMs, attempt)
+        // Abortable backoff: rejects immediately if signal fires during the wait
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(resolve, waitMs)
+          signal?.addEventListener('abort', () => {
+            clearTimeout(timer)
+            reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+          }, { once: true })
+        })
         continue
       }
 
@@ -282,7 +300,7 @@ export default function App() {
   // Encapsulates suggestion generation with 3s cooldown + parseSuggestions (Story 2.7).
   // callLLM is passed here because it depends on user.pat + selectedModel + models.
   // modelConfigs + selectedConfigId passed for model routing (Story 6.x).
-  const { suggestions, setSuggestions, generateSuggestions } = useSuggestionsEngine({
+  const { suggestions, setSuggestions, generateSuggestions, isLoadingSuggestions } = useSuggestionsEngine({
     callLLM,
     modelConfigs,
     selectedConfigId,
@@ -297,6 +315,8 @@ export default function App() {
     refine,
     applySuggestion,
     isGenerating,
+    rateLimitRetryAt,
+    cancelGeneration,
     currentGeneration,
     setCurrentGeneration,
   } = useGenerationEngine({
@@ -305,8 +325,18 @@ export default function App() {
     templateManifest,
     modelConfigs,
     selectedConfigId,
+    activeHistoryItemId,
     onGenerationSaved: (generation: Generation) => {
-      setGenerations(prev => [generation, ...(prev || [])])
+      setGenerations(prev => {
+        const list = prev || []
+        const exists = list.some(g => g.id === generation.id)
+        // Refine of existing project → update in place; new generation → prepend
+        return exists
+          ? list.map(g => g.id === generation.id ? generation : g)
+          : [generation, ...list]
+      })
+      // A new refine was applied — reset to "latest" view
+      setActiveHistoryItemId(null)
       // Select the first file of each new generation so the code viewer is populated
       if (generation.files.length > 0) {
         setSelectedFile(generation.files[0].path)
@@ -360,6 +390,7 @@ export default function App() {
     setSuggestions([])
     setSelectedFile(null)
     setRefinementInput('')
+    setActiveHistoryItemId(null)
   }
 
   const handleViewGeneration = (generation: Generation) => {
@@ -368,7 +399,23 @@ export default function App() {
     if (generation.files.length > 0) {
       setSelectedFile(generation.files[0].path)
     }
+    setActiveHistoryItemId(null)
     setActiveTab('code')
+    // Clear stale suggestions from the previous project — user can regenerate on demand
+    setSuggestions([])
+  }
+
+  const handleRollback = (item: import('@/types').RefinementHistoryItem, _index: number) => {
+    if (!currentGeneration) return
+    // Move the cursor — do NOT truncate refinementHistory yet.
+    // Truncation only happens when the user submits a new refine from this point.
+    setActiveHistoryItemId(item.id)
+    // Restore the files snapshot for display (code viewer + preview)
+    setCurrentGeneration(prev => prev ? { ...prev, files: item.files } : prev)
+    if (item.files.length > 0) {
+      setSelectedFile(item.files[0].path)
+    }
+    toast.success(`Viewing version: "${item.prompt.slice(0, 50)}${item.prompt.length > 50 ? '…' : ''}"`)
   }
 
   const handleExport = async () => {
@@ -594,7 +641,11 @@ export default function App() {
         </Card>
 
         {isGenerating && (
-          <GenerationLoader mode={currentGeneration ? 'refine' : 'generate'} />
+          <GenerationLoader
+            mode={currentGeneration ? 'refine' : 'generate'}
+            rateLimitRetryAt={rateLimitRetryAt}
+            onCancel={rateLimitRetryAt != null ? cancelGeneration : undefined}
+          />
         )}
 
         {currentGeneration && (
@@ -619,24 +670,50 @@ export default function App() {
                 </Button>
               </div>
             </Card>
-            {suggestions.length > 0 && (
-              <div className="space-y-3">
-                <div className="flex items-center gap-2">
-                  <Lightning size={16} weight="fill" className="text-accent" />
-                  <span className="text-sm font-medium text-muted-foreground">Or try a suggested improvement</span>
+            <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Lightning size={16} weight="fill" className="text-accent" />
+                    <span className="text-sm font-medium text-muted-foreground">Suggested improvements</span>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={isGenerating || isLoadingSuggestions}
+                    onClick={() => {
+                      if (!currentGeneration) return
+                      setSuggestions([])
+                      generateSuggestions(currentGeneration)
+                    }}
+                    className="gap-1.5 text-muted-foreground hover:text-foreground"
+                  >
+                    {isLoadingSuggestions ? (
+                      <div className="w-3.5 h-3.5 border-2 border-current/20 border-t-current rounded-full animate-spin" />
+                    ) : (
+                      <ClockClockwise size={14} weight="bold" />
+                    )}
+                    {isLoadingSuggestions ? 'Generating…' : suggestions.length > 0 ? 'Regenerate' : 'Generate suggestions'}
+                  </Button>
                 </div>
-                <div className="grid md:grid-cols-3 gap-3">
-                  {suggestions.map(suggestion => (
-                    <SuggestionCard
-                      key={suggestion.id}
-                      suggestion={suggestion}
-                      onApply={handleApplySuggestion}
-                      disabled={isGenerating}
-                    />
-                  ))}
-                </div>
+                {isLoadingSuggestions && suggestions.length === 0 ? (
+                  <div className="grid md:grid-cols-3 gap-3">
+                    {[1, 2, 3].map(i => (
+                      <Card key={i} className="p-5 h-[130px] animate-pulse bg-muted/40" />
+                    ))}
+                  </div>
+                ) : suggestions.length > 0 ? (
+                  <div className="grid md:grid-cols-3 gap-3">
+                    {suggestions.map(suggestion => (
+                      <SuggestionCard
+                        key={suggestion.id}
+                        suggestion={suggestion}
+                        onApply={handleApplySuggestion}
+                        disabled={isGenerating}
+                      />
+                    ))}
+                  </div>
+                ) : null}
               </div>
-            )}
           </div>
         )}
 
@@ -754,7 +831,11 @@ export default function App() {
             </TabsContent>
 
             <TabsContent value="history" className="mt-6">
-              <RefinementHistory items={currentGeneration?.refinementHistory || []} />
+              <RefinementHistory
+                items={currentGeneration?.refinementHistory || []}
+                activeItemId={activeHistoryItemId ?? currentGeneration?.refinementHistory?.at(-1)?.id}
+                onNavigate={handleRollback}
+              />
             </TabsContent>
           </Tabs>
         )}

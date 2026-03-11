@@ -1,14 +1,22 @@
 import { Card } from '@/components/ui/card'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Badge } from '@/components/ui/badge'
-import { GitBranch, Sparkle } from '@phosphor-icons/react'
+import { Button } from '@/components/ui/button'
+import { GitBranch, Sparkle, ClockCounterClockwise, ArrowRight } from '@phosphor-icons/react'
 import type { RefinementHistoryItem } from '@/types'
 
 interface RefinementHistoryProps {
   items: RefinementHistoryItem[]
+  /** Id of the history item currently shown. Defaults to the last item. */
+  activeItemId?: string
+  /**
+   * Called when the user navigates to a different version (back or forward).
+   * The index is the position in the items array.
+   */
+  onNavigate?: (item: RefinementHistoryItem, index: number) => void
 }
 
-export function RefinementHistory({ items }: RefinementHistoryProps) {
+export function RefinementHistory({ items, activeItemId, onNavigate }: RefinementHistoryProps) {
   if (!items || items.length === 0) {
     return (
       <Card className="p-6 text-center">
@@ -22,46 +30,109 @@ export function RefinementHistory({ items }: RefinementHistoryProps) {
     )
   }
 
+  // Determine the active index: default to the last item
+  const resolvedActiveId = activeItemId ?? items[items.length - 1]?.id
+  const activeIndex = items.findIndex(i => i.id === resolvedActiveId)
+
   return (
     <Card className="overflow-hidden">
       <div className="p-4 border-b border-border bg-card/50">
         <h3 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground flex items-center gap-2">
           <GitBranch size={16} weight="duotone" />
-          Project Refinement History ({items.length})
+          Project History ({items.length} version{items.length > 1 ? 's' : ''})
         </h3>
       </div>
       <ScrollArea className="h-[400px]">
         <div className="p-4 space-y-3">
-          {items.map((item, index) => (
-            <div
-              key={item.id}
-              className="flex gap-3 p-3 rounded-lg bg-muted/30 hover:bg-muted/50 transition-colors border border-border"
-            >
-              <div className="shrink-0 flex flex-col items-center">
-                <div className="w-8 h-8 rounded-full bg-accent flex items-center justify-center">
-                  {item.type === 'suggestion' ? (
-                    <Sparkle size={16} weight="fill" className="text-accent-foreground" />
-                  ) : (
-                    <GitBranch size={16} weight="duotone" className="text-accent-foreground" />
+          {items.map((item, index) => {
+            const isActive = item.id === resolvedActiveId
+            const isFuture = activeIndex !== -1 && index > activeIndex
+
+            return (
+              <div
+                key={item.id}
+                className={[
+                  'flex gap-3 p-3 rounded-lg border transition-colors',
+                  isActive
+                    ? 'bg-accent/10 border-accent/40'
+                    : isFuture
+                      ? 'bg-muted/20 border-border border-dashed'
+                      : 'bg-muted/30 border-border hover:bg-muted/50',
+                ].join(' ')}
+              >
+                {/* Timeline dot + connector */}
+                <div className="shrink-0 flex flex-col items-center">
+                  <div className={[
+                    'w-8 h-8 rounded-full flex items-center justify-center',
+                    isActive ? 'bg-accent' : isFuture ? 'bg-muted/50' : 'bg-muted',
+                  ].join(' ')}>
+                    {item.type === 'suggestion' ? (
+                      <Sparkle size={16} weight="fill" className={isActive ? 'text-accent-foreground' : 'text-muted-foreground'} />
+                    ) : item.type === 'initial' ? (
+                      <Sparkle size={16} weight="duotone" className={isActive ? 'text-accent-foreground' : 'text-muted-foreground'} />
+                    ) : (
+                      <GitBranch size={16} weight="duotone" className={isActive ? 'text-accent-foreground' : 'text-muted-foreground'} />
+                    )}
+                  </div>
+                  {index < items.length - 1 && (
+                    <div className={['w-0.5 flex-1 min-h-[20px] mt-2', isFuture ? 'bg-border/40' : 'bg-border'].join(' ')} />
                   )}
                 </div>
-                {index < items.length - 1 && (
-                  <div className="w-0.5 flex-1 min-h-[20px] bg-border mt-2" />
-                )}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-start justify-between gap-2 mb-2">
-                  <Badge variant={item.type === 'suggestion' ? 'default' : 'secondary'} className="shrink-0">
-                    {item.type === 'suggestion' ? 'Suggestion' : 'Refinement'}
-                  </Badge>
-                  <span className="text-xs text-muted-foreground shrink-0">
-                    {new Date(item.timestamp).toLocaleString()}
-                  </span>
+
+                {/* Content */}
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-start justify-between gap-2 mb-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Badge
+                        variant={item.type === 'initial' ? 'outline' : item.type === 'suggestion' ? 'default' : 'secondary'}
+                        className={['shrink-0', isFuture ? 'opacity-50' : ''].join(' ')}
+                      >
+                        {item.type === 'initial' ? 'Initial' : item.type === 'suggestion' ? 'Suggestion' : 'Refinement'}
+                      </Badge>
+                      {isActive && (
+                        <Badge variant="outline" className="shrink-0 text-accent border-accent">
+                          Current
+                        </Badge>
+                      )}
+                      {isFuture && (
+                        <Badge variant="outline" className="shrink-0 text-muted-foreground opacity-50">
+                          Future
+                        </Badge>
+                      )}
+                    </div>
+                    <span className={['text-xs text-muted-foreground shrink-0', isFuture ? 'opacity-50' : ''].join(' ')}>
+                      {new Date(item.timestamp).toLocaleString()}
+                    </span>
+                  </div>
+
+                  <p className={['text-sm text-foreground break-words mb-2', isFuture ? 'opacity-50' : ''].join(' ')}>
+                    {item.prompt}
+                  </p>
+
+                  {!isActive && onNavigate && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 text-xs gap-1.5"
+                      onClick={() => onNavigate(item, index)}
+                    >
+                      {isFuture ? (
+                        <>
+                          <ArrowRight size={12} weight="bold" />
+                          Re-apply this version
+                        </>
+                      ) : (
+                        <>
+                          <ClockCounterClockwise size={12} weight="bold" />
+                          Restore this version
+                        </>
+                      )}
+                    </Button>
+                  )}
                 </div>
-                <p className="text-sm text-foreground break-words">{item.prompt}</p>
               </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       </ScrollArea>
     </Card>

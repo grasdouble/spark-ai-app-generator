@@ -16,7 +16,9 @@ export interface RefinementHistoryItem {
   id: string
   prompt: string
   timestamp: number
-  type: 'refinement' | 'suggestion'
+  type: 'initial' | 'refinement' | 'suggestion'
+  /** Snapshot of the files at this point in history — enables rollback. */
+  files: GeneratedFile[]
 }
 
 export interface Generation {
@@ -56,4 +58,15 @@ export interface CallLLMOptions {
   messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>
   onChunk?: (partial: string) => void
   task?: 'generate' | 'refine' | 'review' | 'suggest'
+  /**
+   * Called when the API returns a 429 rate-limit and callLLM is about to wait before retrying.
+   * retryInMs: milliseconds until the next attempt.
+   * attempt: 0-based retry attempt index (0 = first retry).
+   */
+  onRateLimit?: (retryInMs: number, attempt: number) => void
+  /**
+   * Optional AbortSignal to cancel the request (including any rate-limit backoff wait).
+   * When aborted, callLLM throws a DOMException with name 'AbortError'.
+   */
+  signal?: AbortSignal
 }

@@ -11,7 +11,7 @@
  * generations localStorage state, and all JSX/UI state.
  */
 
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { toast } from 'sonner'
 import type { Generation, Suggestion, CallLLMOptions, RefinementHistoryItem } from '@/types'
 import type { TemplateFile, TemplateManifest } from '@/lib/template-loader'
@@ -85,6 +85,11 @@ export interface UseGenerationEngineOptions {
   onGenerationSaved: (generation: Generation) => void
   modelConfigs?: ModelConfig[]
   selectedConfigId?: string
+  /**
+   * When non-null, the user has rolled back to a previous history item.
+   * A new refine will truncate refinementHistory at this item before appending.
+   */
+  activeHistoryItemId?: string | null
 }
 
 export interface UseGenerationEngineReturn {
@@ -92,6 +97,13 @@ export interface UseGenerationEngineReturn {
   refine: (refinement: string) => Promise<void>
   applySuggestion: (suggestion: Suggestion) => Promise<void>
   isGenerating: boolean
+  /**
+   * When a 429 rate-limit retry is in progress, holds the timestamp (ms) at which
+   * the next attempt will be made (Date.now() + waitMs). Null otherwise.
+   */
+  rateLimitRetryAt: number | null
+  /** Cancels any in-progress generation/refinement, including rate-limit backoff waits. */
+  cancelGeneration: () => void
   currentGeneration: Generation | null
   setCurrentGeneration: React.Dispatch<React.SetStateAction<Generation | null>>
 }
@@ -107,9 +119,26 @@ export function useGenerationEngine({
   onGenerationSaved,
   modelConfigs = [],
   selectedConfigId = '',
+  activeHistoryItemId = null,
 }: UseGenerationEngineOptions): UseGenerationEngineReturn {
   const [isGenerating, setIsGenerating] = useState(false)
   const [currentGeneration, setCurrentGeneration] = useState<Generation | null>(null)
+  const [rateLimitRetryAt, setRateLimitRetryAt] = useState<number | null>(null)
+  const abortControllerRef = useRef<AbortController | null>(null)
+
+  /** Cancels any in-progress generation, including rate-limit backoff waits. */
+  const cancelGeneration = () => {
+    abortControllerRef.current?.abort()
+  }
+
+  /**
+   * Callback passed into every callLLM() call.
+   * Sets rateLimitRetryAt so the UI can display a countdown.
+   * Reset to null in the finally block of each operation.
+   */
+  const onRateLimit = (retryInMs: number) => {
+    setRateLimitRetryAt(Date.now() + retryInMs)
+  }
 
   /**
    * Compatibility shim bridging the old `(prompt, large) => Promise<string>` signature
@@ -141,6 +170,9 @@ export function useGenerationEngine({
     }
 
     setIsGenerating(true)
+    const abortController = new AbortController()
+    abortControllerRef.current = abortController
+    const signal = abortController.signal
 
     try {
       // Story 5.3: delegate to runGenerationPipeline for intent classification + pipeline orchestration.
@@ -181,6 +213,8 @@ export function useGenerationEngine({
           result = await callLLM({
             ...options,
             task: 'generate',
+            onRateLimit,
+            signal,
           })
           if (!result || result.trim() === '') {
             throw new Error('Empty response from LLM')
@@ -284,11 +318,21 @@ export function useGenerationEngine({
         }
       })
 
+      const generationId = Date.now().toString()
       const generation: Generation = {
-        id: Date.now().toString(),
+        id: generationId,
         prompt,
         files: allFiles,
         timestamp: Date.now(),
+        refinementHistory: [
+          {
+            id: `${generationId}-initial`,
+            prompt,
+            timestamp: Date.now(),
+            type: 'initial',
+            files: allFiles,
+          },
+        ],
       }
 
       setCurrentGeneration(generation)
@@ -297,11 +341,14 @@ export function useGenerationEngine({
 
       toast.success('Application generated successfully!')
     } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return
       console.error('Generation error:', error)
       const errorMessage = error instanceof Error ? error.message : 'Failed to generate application'
       toast.error(errorMessage)
     } finally {
       setIsGenerating(false)
+      setRateLimitRetryAt(null)
+      abortControllerRef.current = null
     }
   }
 
@@ -313,6 +360,9 @@ export function useGenerationEngine({
     if (!currentGeneration || !refinement.trim()) return
 
     setIsGenerating(true)
+    const abortController = new AbortController()
+    abortControllerRef.current = abortController
+    const signal = abortController.signal
 
     try {
       // Story 3.4: use context level 'standard' for refinement (App.tsx + index.css only).
@@ -374,6 +424,8 @@ export function useGenerationEngine({
             mode: 'json',
             messages: refineMessages,
             task: 'refine',
+            onRateLimit,
+            signal,
           })
           logLLMCall({
             model: resolveModelId(modelConfigs, selectedConfigId, 'refine'),
@@ -455,19 +507,29 @@ export function useGenerationEngine({
         prompt: refinement,
         timestamp: Date.now(),
         type: 'refinement',
+        files: updatedFiles,
       }
 
+      // If the user rolled back to a previous version, truncate forward history
+      // before appending the new refinement.
+      const baseHistory = currentGeneration.refinementHistory ?? []
+      const truncatedHistory = activeHistoryItemId != null
+        ? baseHistory.slice(0, baseHistory.findIndex(i => i.id === activeHistoryItemId) + 1)
+        : baseHistory
+
       const generation: Generation = {
-        id: Date.now().toString(),
-        prompt: `${currentGeneration.prompt}\n\n↳ ${refinement}`,
+        // Keep the same id so onGenerationSaved updates in place rather than adding a new entry
+        id: currentGeneration.id,
+        prompt: currentGeneration.prompt,
         files: updatedFiles,
         timestamp: Date.now(),
-        refinementHistory: [...(currentGeneration.refinementHistory || []), refinementItem],
+        refinementHistory: [...truncatedHistory, refinementItem],
       }
       setCurrentGeneration(generation)
       onGenerationSaved(generation)
       toast.success('Refinement applied!')
     } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return
       console.error('Refinement error:', error)
       const msg = error instanceof Error ? error.message : 'Failed to apply refinement'
       // Surface the "prompt too large" message directly; otherwise use a generic message
@@ -479,6 +541,8 @@ export function useGenerationEngine({
       toast.error(userMsg)
     } finally {
       setIsGenerating(false)
+      setRateLimitRetryAt(null)
+      abortControllerRef.current = null
     }
   }
 
@@ -490,6 +554,9 @@ export function useGenerationEngine({
     if (!currentGeneration) return
 
     setIsGenerating(true)
+    const abortController = new AbortController()
+    abortControllerRef.current = abortController
+    const signal = abortController.signal
     const newPrompt = `${currentGeneration.prompt}\n\nImprovement: ${suggestion.title} - ${suggestion.description}`
 
     try {
@@ -553,6 +620,8 @@ export function useGenerationEngine({
             mode: 'json',
             messages: applyMessages,
             task: 'refine',
+            onRateLimit,
+            signal,
           })
           logLLMCall({
             model: resolveModelId(modelConfigs, selectedConfigId, 'refine'),
@@ -641,14 +710,23 @@ export function useGenerationEngine({
         prompt: `${suggestion.title} - ${suggestion.description}`,
         timestamp: Date.now(),
         type: 'suggestion',
+        files: updatedFiles,
       }
 
+      // If the user rolled back to a previous version, truncate forward history
+      // before appending the new suggestion.
+      const baseHistory = currentGeneration.refinementHistory ?? []
+      const truncatedHistory = activeHistoryItemId != null
+        ? baseHistory.slice(0, baseHistory.findIndex(i => i.id === activeHistoryItemId) + 1)
+        : baseHistory
+
       const generation: Generation = {
-        id: Date.now().toString(),
-        prompt: newPrompt,
+        // Keep the same id so onGenerationSaved updates in place rather than adding a new entry
+        id: currentGeneration.id,
+        prompt: currentGeneration.prompt,
         files: updatedFiles,
         timestamp: Date.now(),
-        refinementHistory: [...(currentGeneration.refinementHistory || []), refinementItem],
+        refinementHistory: [...truncatedHistory, refinementItem],
       }
 
       setCurrentGeneration(generation)
@@ -656,6 +734,7 @@ export function useGenerationEngine({
 
       toast.success('Improvement applied!')
     } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return
       console.error('Error applying suggestion:', error)
       const msg = error instanceof Error ? error.message : 'Failed to apply improvement'
       const userMsg = isTokensLimitError(error)
@@ -666,6 +745,8 @@ export function useGenerationEngine({
       toast.error(userMsg)
     } finally {
       setIsGenerating(false)
+      setRateLimitRetryAt(null)
+      abortControllerRef.current = null
     }
   }
 
@@ -674,6 +755,8 @@ export function useGenerationEngine({
     refine,
     applySuggestion,
     isGenerating,
+    rateLimitRetryAt,
+    cancelGeneration,
     currentGeneration,
     setCurrentGeneration,
   }
