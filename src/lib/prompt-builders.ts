@@ -243,7 +243,6 @@ export function buildSystemPrompt({ templateManifest, outputFormat = 'json' }: B
   const allowedImportsLine = ALLOWED_IMPORTS
     .map(imp => imp.endsWith('/') ? `${imp}*` : imp)
     .join(', ')
-
   const fileContractSection = `ALLOWED OUTPUT FILES: ${allowedFilesLine}
 NEVER MODIFY — FORBIDDEN FILES: ${forbiddenFilesLine}
 ALLOWED IMPORTS: ${allowedImportsLine}`
@@ -260,6 +259,8 @@ AVAILABLE LIBRARIES (already installed):
 - react (useState, useEffect, useRef, etc.)
 - shadcn/ui: button, card, input, textarea, select, dialog, tabs, badge, avatar, scroll-area, etc.
 - @github/spark/hooks: useKV(key, defaultValue) for persistent storage
+- d3 (v7): select, selectAll, scaleLinear, scaleBand, scaleOrdinal, axisBottom, axisLeft, line, arc, pie, etc.
+  Use with useRef + useEffect to render SVG charts. Example: import { select, scaleLinear } from 'd3'
 - tailwindcss: bg-background, text-foreground, bg-primary, bg-accent, etc.
 - sonner: toast.success('Message')
 
@@ -269,7 +270,8 @@ CRITICAL RULES:
 - App.tsx MUST have a default export and NOT mount itself
 - NO external APIs or CDN links
 - DO NOT use @phosphor-icons/react or any icon libraries (use emoji or Unicode symbols instead)
-- Use useKV for data persistence`
+- Use useKV for data persistence
+- D3 charts: always use useRef<SVGSVGElement>(null) + useEffect for imperative D3 rendering`
 
   return `You are an expert React/TypeScript developer specializing in Spark template applications.
 

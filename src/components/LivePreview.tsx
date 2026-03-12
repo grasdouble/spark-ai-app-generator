@@ -48,6 +48,7 @@ import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
 import type { GeneratedFile } from '@/types'
 import * as esbuild from 'esbuild-wasm/esm/browser.min.js'
+import * as d3 from 'd3'
 
 interface LivePreviewProps {
   files: GeneratedFile[]
@@ -227,6 +228,8 @@ declare global { interface Window { __sparkModules__?: Record<string, unknown> }
 const SPARK_MODULES: Record<string, unknown> = {
   // Core
   'react':                        React,
+  // D3
+  'd3':                           d3,
   'react/jsx-runtime':            { jsx: React.createElement, jsxs: React.createElement, Fragment: React.Fragment },
   'react/jsx-dev-runtime':        { jsxDEV: React.createElement, Fragment: React.Fragment },
   'react-dom':                    { createRoot: () => ({ render: () => {} }) },
@@ -782,6 +785,7 @@ function buildPreviewHTML(
   <script type="module">
     import * as React from 'https://esm.sh/react@18.3.1';
     import { createRoot } from 'https://esm.sh/react-dom@18.3.1/client';
+    import * as d3 from 'https://esm.sh/d3@7';
     const { useState, useEffect, useRef, useCallback, useMemo, useContext, createContext, forwardRef, Fragment } = React;
 
     // ── UI component stubs ────────────────────────────────────────────────

@@ -36,13 +36,16 @@ alert: Alert,AlertTitle,AlertDescription | sonner: Toaster (+ import toast from 
 Also: alert-dialog,breadcrumb,calendar,carousel,chart,collapsible,command,context-menu,
   drawer,form,hover-card,input-otp,menubar,navigation-menu,pagination,resizable,sidebar,toggle
 
+Data Visualization: d3 (v7) — import { select, scaleLinear, axisBottom, ... } from 'd3'
+
 Utilities: cn (from @/lib/utils), code-formatter, export, syntax-highlighter
 Persistence: useKV('@github/spark/hooks') | Never use useLocalStorage
-Allowed: react,sonner,@/components/ui/*,@/lib/utils,@/hooks/*,@github/spark/hooks
+Allowed: react,d3,sonner,@/components/ui/*,@/lib/utils,@/hooks/*,@github/spark/hooks
 Forbidden: no CDN, no icon libs (use emoji), no edits to src/main.tsx or src/components/ui/*`
 
 export const ALLOWED_IMPORTS: string[] = [
   'react',
+  'd3',
   'sonner',
   '@/components/ui/',
   '@/lib/', // prefix match: utils, code-formatter, export, syntax-highlighter
