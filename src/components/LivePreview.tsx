@@ -276,6 +276,18 @@ const SPARK_MODULES: Record<string, unknown> = {
   '@/components/ui/toggle':       UIToggle,
   '@/components/ui/toggle-group': UIToggleGroup,
   '@/components/ui/tooltip':      UITooltip,
+  // Barrel import fallback: `import { Card, Button } from '@/components/ui'`
+  // The per-component imports above are preferred, but this catches barrel-style imports
+  // that the LLM may generate. It's a shallow merge of all UI namespaces.
+  '@/components/ui': {
+    ...UIAccordion, ...UIAlert, ...UIAlertDialog, ...UIAvatar,
+    ...UIBadge, ...UIButton, ...UICard, ...UICheckbox, ...UICollapsible,
+    ...UIContextMenu, ...UIDialog, ...UIDrawer, ...UIDropdownMenu, ...UIHoverCard,
+    ...UIInput, ...UILabel, ...UIPopover, ...UIProgress, ...UIRadioGroup,
+    ...UIScrollArea, ...UISelect, ...UISeparator, ...UISheet, ...UISkeleton,
+    ...UISlider, ...UISonner, ...UISwitch, ...UITable, ...UITabs,
+    ...UITextarea, ...UIToggle, ...UIToggleGroup, ...UITooltip,
+  },
 }
 // Expose on window so the esbuild plugin's `window.__sparkModules__[path]` lookups work.
 window.__sparkModules__ = SPARK_MODULES
@@ -551,6 +563,60 @@ export function LivePreview({ files }: LivePreviewProps) {
         return result
       }
 
+      // Rewrites barrel-style UI imports to per-component imports so esbuild can
+      // resolve them via the SPARK_MODULES registry.
+      // e.g. `import { Card, CardHeader, Button } from '@/components/ui'`
+      //   → `import { Card, CardHeader } from '@/components/ui/card'`
+      //      `import { Button } from '@/components/ui/button'`
+      // The mapping is derived dynamically from SPARK_MODULES keys that start with
+      // `@/components/ui/`, so it stays in sync automatically.
+      // ✅ SAFE: only targets `from '@/components/ui'` (exact, no trailing slash).
+      const fixBarrelUIImport = (code: string): string => {
+        // Build a map: exported symbol → sub-path (e.g. "Button" → "@/components/ui/button")
+        const symbolToPath = new Map<string, string>()
+        for (const [path, mod] of Object.entries(SPARK_MODULES)) {
+          if (path.startsWith('@/components/ui/') && typeof mod === 'object' && mod !== null) {
+            for (const key of Object.keys(mod as Record<string, unknown>)) {
+              if (!symbolToPath.has(key)) symbolToPath.set(key, path)
+            }
+          }
+        }
+
+        return code.replace(
+          /^import\s*\{([^}]+)\}\s*from\s*['"]@\/components\/ui['"]\s*;?/gm,
+          (_match, namedStr: string) => {
+            // Parse the named imports (handles `Foo as Bar` aliases)
+            const named = namedStr.split(',').map(s => s.trim()).filter(Boolean)
+
+            // Group by resolved sub-path
+            const byPath = new Map<string, string[]>()
+            const unresolved: string[] = []
+            for (const spec of named) {
+              const baseName = spec.split(/\s+as\s+/)[0].trim()
+              const resolved = symbolToPath.get(baseName)
+              if (resolved) {
+                const arr = byPath.get(resolved) ?? []
+                arr.push(spec)
+                byPath.set(resolved, arr)
+              } else {
+                unresolved.push(spec)
+              }
+            }
+
+            const lines: string[] = []
+            for (const [path, specs] of byPath.entries()) {
+              lines.push(`import { ${specs.join(', ')} } from '${path}'`)
+            }
+            // Keep unresolved symbols as a barrel import (will surface the original error
+            // instead of silently dropping them, which is easier to debug)
+            if (unresolved.length > 0) {
+              lines.push(`import { ${unresolved.join(', ')} } from '@/components/ui'`)
+            }
+            return lines.join('\n')
+          }
+        )
+      }
+
       // ── Preprocessor feature flags ─────────────────────────────────────────
       // SAFE fixers: always active (non-ambiguous patterns, no false-positive risk)
       // FRAGILE fixers: can be individually disabled below if they cause regressions
@@ -574,6 +640,7 @@ export function LivePreview({ files }: LivePreviewProps) {
       // ❌ REMOVED: fixMissingComparisonOperator — too risky, broke `value as 'Type'` patterns
       // ❌ REMOVED: fixUnclosedBracketsBeforeStatement — heuristic too aggressive, caused false positives
       const applyFixes = (code: string) => [
+        fixBarrelUIImport,             // ✅ safe — rewrites barrel `@/components/ui` imports
         fixMergedImports,              // ✅ safe
         fixMergedComments,             // ✅ safe
         fixBrokenLineComments,         // ✅ safe

@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 580" font-family="'SF Mono', 'Fira Code', monospace">
+  <defs>
+    <marker id="a1"       markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><polygon points="0 0,9 3.5,0 7" fill="#8b949e"/></marker>
+    <marker id="a-orange" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><polygon points="0 0,9 3.5,0 7" fill="#e3b341"/></marker>
+    <marker id="a-green"  markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><polygon points="0 0,9 3.5,0 7" fill="#3fb950"/></marker>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1100" height="580" fill="#0d1117" rx="12"/>
+
+  <!-- Title -->
+  <text x="550" y="42" text-anchor="middle" fill="#e6edf3" font-size="18" font-weight="bold">Generation Pipeline</text>
+  <text x="550" y="63" text-anchor="middle" fill="#8b949e" font-size="12">From prompt to preview — everything runs in the browser</text>
+
+  <!--
+    5 boxes, each 150px wide, 60px gaps.
+    Total pipeline width: 5×150 + 4×60 = 990px
+    Left margin: (1100 - 990) / 2 = 55px
+    Box x: 55, 265, 475, 685, 895
+    Arrow midpoints x: 235, 445, 655, 865
+  -->
+
+  <!-- 1: Prompt — x=55 -->
+  <rect x="55"  y="82" width="150" height="72" rx="8" fill="#161b22" stroke="#d2a8ff" stroke-width="2"/>
+  <text x="130" y="108" text-anchor="middle" fill="#d2a8ff" font-size="13" font-weight="bold">Prompt</text>
+  <text x="130" y="130" text-anchor="middle" fill="#8b949e" font-size="11">user input</text>
+
+  <!-- Arrow 1→2 -->
+  <text x="235" y="105" text-anchor="middle" fill="#8b949e" font-size="10">sends</text>
+  <line x1="205" y1="118" x2="261" y2="118" stroke="#8b949e" stroke-width="2" marker-end="url(#a1)"/>
+
+  <!-- 2: GitHub Models — x=265 -->
+  <rect x="265" y="82" width="150" height="72" rx="8" fill="#161b22" stroke="#388bfd" stroke-width="2"/>
+  <text x="340" y="106" text-anchor="middle" fill="#388bfd" font-size="13" font-weight="bold">GitHub Models</text>
+  <text x="340" y="124" text-anchor="middle" fill="#8b949e" font-size="11">API / GPT-4o</text>
+  <text x="340" y="142" text-anchor="middle" fill="#8b949e" font-size="11">8,000 tokens max</text>
+
+  <!-- Arrow 2→3 -->
+  <text x="445" y="105" text-anchor="middle" fill="#8b949e" font-size="10">raw JSX</text>
+  <line x1="415" y1="118" x2="471" y2="118" stroke="#8b949e" stroke-width="2" marker-end="url(#a1)"/>
+
+  <!-- 3: Preprocessor — x=475 -->
+  <rect x="475" y="82" width="150" height="72" rx="8" fill="#161b22" stroke="#e3b341" stroke-width="2"/>
+  <text x="550" y="106" text-anchor="middle" fill="#e3b341" font-size="13" font-weight="bold">Preprocessor</text>
+  <text x="550" y="124" text-anchor="middle" fill="#8b949e" font-size="11">LLM fixers</text>
+  <text x="550" y="142" text-anchor="middle" fill="#8b949e" font-size="11">fixMergedImports…</text>
+
+  <!-- Arrow 3→4 -->
+  <text x="655" y="105" text-anchor="middle" fill="#8b949e" font-size="10">clean JSX</text>
+  <line x1="625" y1="118" x2="681" y2="118" stroke="#8b949e" stroke-width="2" marker-end="url(#a1)"/>
+
+  <!-- 4: esbuild-wasm — x=685 -->
+  <rect x="685" y="82" width="150" height="72" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="2"/>
+  <text x="760" y="106" text-anchor="middle" fill="#3fb950" font-size="13" font-weight="bold">esbuild-wasm</text>
+  <text x="760" y="124" text-anchor="middle" fill="#8b949e" font-size="11">bundle in-browser</text>
+  <text x="760" y="142" text-anchor="middle" fill="#8b949e" font-size="11">virtual filesystem</text>
+
+  <!-- Arrow 4→5 -->
+  <text x="865" y="105" text-anchor="middle" fill="#8b949e" font-size="10">JS bundle</text>
+  <line x1="835" y1="118" x2="891" y2="118" stroke="#8b949e" stroke-width="2" marker-end="url(#a1)"/>
+
+  <!-- 5: Live Preview — x=895 -->
+  <rect x="895" y="82" width="150" height="72" rx="8" fill="#161b22" stroke="#f78166" stroke-width="2"/>
+  <text x="970" y="106" text-anchor="middle" fill="#f78166" font-size="13" font-weight="bold">Live Preview</text>
+  <text x="970" y="124" text-anchor="middle" fill="#8b949e" font-size="11">@scope CSS</text>
+  <text x="970" y="142" text-anchor="middle" fill="#8b949e" font-size="11">full isolation</text>
+
+  <!-- ── ROW 2: two sub-boxes ── -->
+
+  <!-- Vertical connector from GitHub Models down -->
+  <line x1="340" y1="154" x2="340" y2="196" stroke="#e3b341" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#a-orange)"/>
+
+  <!-- Left detail box: Context Degradation — x=40, width=460 -->
+  <rect x="40" y="198" width="460" height="166" rx="10" fill="#161b22" stroke="#e3b341" stroke-width="1.5" stroke-dasharray="6,3"/>
+  <text x="270" y="222" text-anchor="middle" fill="#e3b341" font-size="13" font-weight="bold">Automatic Context Degradation</text>
+  <text x="270" y="244" text-anchor="middle" fill="#8b949e" font-size="11">If 413 tokens_limit_reached → retry with less context</text>
+
+  <!-- Level pills -->
+  <rect x="68"  y="258" width="96" height="34" rx="6" fill="#1f2937" stroke="#388bfd" stroke-width="1.5"/>
+  <text x="116" y="280" text-anchor="middle" fill="#388bfd" font-size="13" font-weight="bold">full</text>
+
+  <text x="196" y="280" text-anchor="middle" fill="#e3b341" font-size="18">→</text>
+
+  <rect x="218" y="258" width="116" height="34" rx="6" fill="#1f2937" stroke="#e3b341" stroke-width="1.5"/>
+  <text x="276" y="280" text-anchor="middle" fill="#e3b341" font-size="13" font-weight="bold">standard</text>
+
+  <text x="366" y="280" text-anchor="middle" fill="#e3b341" font-size="18">→</text>
+
+  <rect x="386" y="258" width="96" height="34" rx="6" fill="#1f2937" stroke="#f78166" stroke-width="1.5"/>
+  <text x="434" y="280" text-anchor="middle" fill="#f78166" font-size="13" font-weight="bold">minimal</text>
+
+  <text x="116" y="322" text-anchor="middle" fill="#8b949e" font-size="11">full template</text>
+  <text x="276" y="322" text-anchor="middle" fill="#8b949e" font-size="11">App.tsx + CSS</text>
+  <text x="434" y="322" text-anchor="middle" fill="#8b949e" font-size="11">bare minimum</text>
+
+  <text x="270" y="352" text-anchor="middle" fill="#8b949e" font-size="11">Elegance born from constraint.</text>
+
+  <!-- Vertical connector from esbuild-wasm down -->
+  <line x1="760" y1="154" x2="760" y2="196" stroke="#3fb950" stroke-width="1.5" stroke-dasharray="4,3" marker-end="url(#a-green)"/>
+
+  <!-- Right detail box: SPARK_MODULES — x=520, width=540 -->
+  <rect x="520" y="198" width="540" height="166" rx="10" fill="#161b22" stroke="#3fb950" stroke-width="1.5" stroke-dasharray="6,3"/>
+  <text x="790" y="222" text-anchor="middle" fill="#3fb950" font-size="13" font-weight="bold">SPARK_MODULES — module registry</text>
+  <text x="790" y="244" text-anchor="middle" fill="#8b949e" font-size="11">Every intercepted import → served from memory</text>
+
+  <text x="548" y="270" fill="#8b949e" font-size="11">'react'                   → React (host instance) ✓</text>
+  <text x="548" y="290" fill="#8b949e" font-size="11">'@/components/ui/button'  → UIButton ✓</text>
+  <text x="548" y="310" fill="#8b949e" font-size="11">'@github/spark/hooks'     → { useKV } ✓</text>
+  <text x="548" y="330" fill="#f78166" font-size="11">'Lemon'                   → ❌ spark-missing</text>
+  <text x="548" y="350" fill="#8b949e" font-size="11">+ 40 more entries…</text>
+
+  <!-- ── Bottom stat bar ── -->
+  <rect x="40" y="392" width="1020" height="50" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="550" y="414" text-anchor="middle" fill="#8b949e" font-size="12">Everything runs in the browser · no server · no backend · esbuild compiles in &lt;50ms</text>
+  <text x="550" y="432" text-anchor="middle" fill="#8b949e" font-size="11">Generated CSS is scoped via @scope — host app and generated app coexist without bleeding into each other</text>
+</svg>
