@@ -1,0 +1,35 @@
+[
+  {
+    "id": "quality",
+    "name": "Quality",
+    "description": "Best output quality — claude-sonnet / gpt-4o",
+    "tasks": {
+      "generate": { "modelId": "claude-sonnet-4-5",   "tokenLimit": 8000 },
+      "review":   { "modelId": "claude-sonnet-4-5",   "tokenLimit": 8000 },
+      "refine":   { "modelId": "gpt-4o-mini",         "tokenLimit": 8000 },
+      "suggest":  { "modelId": "gpt-4o-mini",         "tokenLimit": 8000 }
+    }
+  },
+  {
+    "id": "intermediate",
+    "name": "Intermediate",
+    "description": "Balanced quality and speed — gpt-4o",
+    "tasks": {
+      "generate": { "modelId": "gpt-4o",      "tokenLimit": 8000 },
+      "review":   { "modelId": "gpt-4o",      "tokenLimit": 8000 },
+      "refine":   { "modelId": "gpt-4o-mini", "tokenLimit": 8000 },
+      "suggest":  { "modelId": "gpt-4o-mini", "tokenLimit": 8000 }
+    }
+  },
+  {
+    "id": "fast",
+    "name": "Fast",
+    "description": "Low latency and cost — gpt-4o-mini",
+    "tasks": {
+      "generate": { "modelId": "gpt-4o-mini", "tokenLimit": 8000 },
+      "review":   { "modelId": "gpt-4o-mini", "tokenLimit": 8000 },
+      "refine":   { "modelId": "gpt-4o-mini", "tokenLimit": 8000 },
+      "suggest":  { "modelId": "gpt-4o-mini", "tokenLimit": 8000 }
+    }
+  }
+]

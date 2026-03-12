@@ -9,45 +9,69 @@ import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/components/ui/resizable'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, DropdownMenuLabel } from '@/components/ui/dropdown-menu'
-import { Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal, DownloadSimple, Key, PaperPlaneTilt, Plus, ClockClockwise, Trash, PushPin, Broom, FileCode } from '@phosphor-icons/react'
+import { Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal, DownloadSimple, Key, PaperPlaneTilt, Plus, ClockClockwise, Trash, PushPin, Broom, FileCode, ArrowsLeftRight, SignOut } from '@phosphor-icons/react'
 import { useLocalStorage } from '@/hooks/use-local-storage'
 import { useGenerationEngine } from '@/hooks/use-generation-engine'
 import { useTemplateFiles } from '@/hooks/use-template-files'
 import { useSuggestionsEngine } from '@/hooks/use-suggestions-engine'
 import { toast } from 'sonner'
-import type { Generation, Suggestion, GitHubUser, CallLLMOptions } from '@/types'
+import type { Generation, Suggestion } from '@/types'
 import { FileTree } from '@/components/FileTree'
 import { CodeViewer } from '@/components/CodeViewer'
 import { SuggestionCard } from '@/components/SuggestionCard'
 import { GenerationLoader } from '@/components/GenerationLoader'
 import { LivePreview } from '@/components/LivePreview'
 import { RefinementHistory } from '@/components/RefinementHistory'
-import { RawResponseEditor, targetFromHistoryItem, targetFromGeneration } from '@/components/RawResponseEditor'
+import { RawResponseEditor, targetFromGeneration } from '@/components/RawResponseEditor'
 import type { RawResponseEditorTarget } from '@/components/RawResponseEditor'
 import { exportAsZip } from '@/lib/export'
-import { computeBackoffMs } from '@/lib/retry'
 import type { ModelConfig } from '@/lib/model-router'
-import { resolveModelId } from '@/lib/model-router'
+import type { AuthenticatedUser, ProviderType } from '@/providers/types'
+import { githubModelsProvider, createGitHubModelsCallLLM } from '@/providers/github-models'
+import { oneMinAiProvider, create1MinAiCallLLM } from '@/providers/1minai'
+
+const PROVIDERS = [githubModelsProvider, oneMinAiProvider]
 
 // ── Persistence boundary ─────────────────────────────────────────────────────
 // Builder tool state (history, session): useLocalStorage from '@/hooks/use-local-storage'
 // Generated app state: useKV from '@github/spark/hooks' (injected into generated code via prompts)
 // These two must NEVER cross — useKV in builder code would conflict with the generated app runtime.
 
-// ── PAT sessionStorage helpers ──────────────────────────────────────────────
+// ── Session-storage helpers ──────────────────────────────────────────────────
 // sessionStorage is preferred over cookies for client-side secrets:
 //   - never sent to the server (no accidental network leakage)
 //   - scoped to the tab: cleared automatically when the tab closes
 //   - equally XSS-resistant as a JS-readable cookie (both require script access)
-const PAT_KEY = 'spark_pat'
-function savePATSession(token: string) {
-  sessionStorage.setItem(PAT_KEY, token)
+//
+// Credentials are stored per-provider so that switching between providers does
+// not require re-entering credentials that were already validated.
+const ACTIVE_PROVIDER_KEY = 'spark_active_provider'
+function credentialKey(provider: ProviderType) { return `spark_credential_${provider}` }
+
+function saveSession(credential: string, provider: ProviderType) {
+  sessionStorage.setItem(credentialKey(provider), credential)
+  sessionStorage.setItem(ACTIVE_PROVIDER_KEY, provider)
 }
-function readPATSession(): string | null {
-  try { return sessionStorage.getItem(PAT_KEY) } catch { return null }
+function readSession(): { credential: string; provider: ProviderType } | null {
+  try {
+    const provider = sessionStorage.getItem(ACTIVE_PROVIDER_KEY) as ProviderType | null
+    if (!provider) return null
+    const credential = sessionStorage.getItem(credentialKey(provider))
+    if (credential) return { credential, provider }
+    return null
+  } catch { return null }
 }
-function clearPATSession() {
-  try { sessionStorage.removeItem(PAT_KEY) } catch {}
+function readCredentialForProvider(provider: ProviderType): string | null {
+  try { return sessionStorage.getItem(credentialKey(provider)) } catch { return null }
+}
+function clearSessionForProvider(provider: ProviderType) {
+  try {
+    sessionStorage.removeItem(credentialKey(provider))
+    // Clear active provider only if it matches the one being cleared
+    if (sessionStorage.getItem(ACTIVE_PROVIDER_KEY) === provider) {
+      sessionStorage.removeItem(ACTIVE_PROVIDER_KEY)
+    }
+  } catch {}
 }
 
 const EXAMPLE_PROMPTS = [
@@ -69,20 +93,18 @@ const HISTORY_MAX_UNPINNED = 10
 /** Max number of projects that can be pinned simultaneously. */
 const HISTORY_MAX_PINS = 2
 
-// ── callLLM retry policy ─────────────────────────────────────────────────────
-// Centralised here so tests and Story 4.4 / Epic 6 can reference them.
-const CALL_LLM_MAX_RETRIES = 3
-const CALL_LLM_BASE_DELAY_MS = 1000
-// 5xx status codes that are transient and safe to retry (excludes 4xx client errors)
-const RETRYABLE_STATUS_CODES = new Set([429, 500, 502, 503, 504])
-
 export default function App() {
-  const [user, setUser] = useState<GitHubUser | null>(null)
-  const [pat, setPat] = useState('')
-  const [isConnectingPAT, setIsConnectingPAT] = useState(false)
+  const [user, setUser] = useState<AuthenticatedUser | null>(null)
+  const [isConnecting, setIsConnecting] = useState(false)
+  /** Per-provider connecting state so each provider section shows its own spinner. */
+  const [connectingProvider, setConnectingProvider] = useState<ProviderType | null>(null)
+  /** Per-provider credential input value on the login screen. */
+  const [loginInputs, setLoginInputs] = useState<Record<ProviderType, string>>({ 'github-models': '', '1minai': '' })
+  /** Trigger re-render when stored credentials change (Connect / Forget). */
+  const [storedCredsVersion, setStoredCredsVersion] = useState(0)
   const [prompt, setPrompt] = useState('')
   const [selectedFile, setSelectedFile] = useState<string | null>(null)
-  const [generations, setGenerations] = useLocalStorage<Generation[]>('spark-generations', [])
+  const [generations, setGenerations] = useLocalStorage<Generation[]>(`spark-generations-${user?.provider ?? 'github-models'}`, [])
   const [activeTab, setActiveTab] = useState('code')
   const [modelConfigs, setModelConfigs] = useState<ModelConfig[]>([])
   const [selectedConfigId, setSelectedConfigId] = useState<string>('intermediate')
@@ -105,84 +127,70 @@ export default function App() {
   // ── Template loading (Story 2.6) ────────────────────────────────────────────
   const { templateFiles, templateManifest, isLoadingTemplate } = useTemplateFiles()
 
-  const connectWithPAT = async (token: string, silent = false) => {
-    setIsConnectingPAT(true)
+  const connectWithCredential = async (cred: string, providerType: ProviderType, silent = false) => {
+    const provider = PROVIDERS.find(p => p.info.type === providerType) ?? PROVIDERS[0]
+    setIsConnecting(true)
+    setConnectingProvider(providerType)
     try {
-      const response = await fetch('https://api.github.com/user', {
-        headers: {
-          Authorization: `token ${token}`,
-          Accept: 'application/vnd.github.v3+json',
-        },
-      })
-      if (!response.ok) {
-        clearPATSession()
-        throw new Error(
-          response.status === 401
-            ? 'Invalid token or insufficient permissions'
-            : `GitHub API error: ${response.status}`
-        )
-      }
-      const userData = await response.json()
-      setUser({
-        login: userData.login,
-        avatar_url: userData.avatar_url,
-        name: userData.name || userData.login,
-        email: userData.email ?? undefined,
-        pat: token,
-      })
-      savePATSession(token)
-      if (!silent) toast.success('Connected to GitHub!')
-      loadModelConfigs()
+      const authenticatedUser = await provider.authenticate(cred)
+      setUser(authenticatedUser)
+      saveSession(cred, providerType)
+      setStoredCredsVersion(v => v + 1)
+      if (!silent) toast.success(`Connected to ${provider.info.name}!`)
+      await loadModelConfigs(provider)
     } catch (error) {
-      if (!silent) toast.error(error instanceof Error ? error.message : 'Failed to connect to GitHub')
+      clearSessionForProvider(providerType)
+      if (!silent) toast.error(error instanceof Error ? error.message : `Failed to connect to ${provider.info.name}`)
     } finally {
-      setIsConnectingPAT(false)
+      setIsConnecting(false)
+      setConnectingProvider(null)
     }
   }
 
-  const handlePATConnect = async () => {
-    if (!pat.trim()) {
-      toast.error('Please enter a Personal Access Token')
+  const handleConnectProvider = async (providerType: ProviderType) => {
+    const input = loginInputs[providerType].trim()
+    const provider = PROVIDERS.find(p => p.info.type === providerType) ?? PROVIDERS[0]
+    if (!input) {
+      toast.error(`Please enter a ${provider.info.credentialLabel}`)
       return
     }
-    await connectWithPAT(pat)
+    await connectWithCredential(input, providerType)
   }
 
-  // Auto-restore PAT from session cookie on first load
+  // Auto-restore session on first load
   useEffect(() => {
-    const saved = readPATSession()
+    const saved = readSession()
     if (saved) {
-      setPat(saved)
-      connectWithPAT(saved, true)
+      connectWithCredential(saved.credential, saved.provider, true)
     }
-  // Intentionally empty deps: runs only once on mount to restore PAT from sessionStorage.
-  // connectWithPAT is intentionally excluded — it is stable but would cause an infinite loop
-  // if included because it calls setUser which triggers re-renders.
+  // Intentionally empty deps: runs only once on mount to restore session from sessionStorage.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Auto-restore last generation when user connects and history exists
+  // Auto-restore last generation when user connects AND generations are loaded for that provider
   useEffect(() => {
     if (!user || currentGeneration) return
-    if (generations && generations.length > 0) {
-      const last = generations[0]
+    // Guard: ensure the generations array in state belongs to the now-connected provider.
+    // Without this, a stale generations value from the previous key (e.g. 'github-models'
+    // while restoring a '1minai' session) would incorrectly restore a GitHub project.
+    const expectedKey = `spark-generations-${user.provider}`
+    const raw = localStorage.getItem(expectedKey)
+    const providerGenerations: typeof generations = raw ? JSON.parse(raw) : []
+    if (providerGenerations.length > 0) {
+      const last = providerGenerations[0]
       setCurrentGeneration(last)
       setPrompt(last.prompt)
       if (last.files.length > 0) setSelectedFile(last.files[0].path)
       toast.info(`Session restored: "${last.prompt.slice(0, 60)}${last.prompt.length > 60 ? '…' : ''}"`)
     }
-  // Intentionally depends only on [user]: runs when the user connects, restores last session.
-  // generations and currentGeneration are intentionally excluded — we only want to restore once
-  // on login, not re-run every time the user edits their history.
+  // Depends on [user]: re-runs when the authenticated user changes (connect / switch).
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user])
 
-  const loadModelConfigs = async () => {
+  const loadModelConfigs = async (provider: typeof PROVIDERS[number]) => {
     setIsLoadingConfigs(true)
     try {
-      const res = await fetch('/model-configs.json')
-      if (!res.ok) throw new Error(`Failed to fetch model configs: ${res.status}`)
-      const data: ModelConfig[] = await res.json()
+      const data = await provider.loadModelConfigs()
       setModelConfigs(data)
     } catch (error) {
       console.error('Failed to load model configs:', error)
@@ -192,128 +200,16 @@ export default function App() {
     }
   }
 
-  const callLLM = async ({
-    mode,
-    messages,
-    onChunk,
-    task,
-    onRateLimit,
-    signal,
-  }: CallLLMOptions): Promise<string> => {
-    // Resolve model ID from the selected config + task
-    const resolvedId = task ? resolveModelId(modelConfigs, selectedConfigId, task) : ''
-    if (!resolvedId) throw new Error('Please select a model')
-    const useStream = mode === 'streaming'
-    const supportsJsonFormat = mode === 'json' && !useStream && resolvedId.toLowerCase().includes('openai')
-
-    const startMs = performance.now()
-
-    for (let attempt = 0; attempt <= CALL_LLM_MAX_RETRIES; attempt++) {
-      const res = await fetch('https://models.github.ai/inference/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${user!.pat}`,
-        },
-        body: JSON.stringify({
-          model: resolvedId,
-          messages,
-          stream: useStream,
-          ...(supportsJsonFormat ? { response_format: { type: 'json_object' } } : {}),
-        }),
-        signal,
-      })
-
-      if (RETRYABLE_STATUS_CODES.has(res.status)) {
-        if (attempt === CALL_LLM_MAX_RETRIES) {
-          const durationMs = Math.round(performance.now() - startMs)
-          console.error('callLLM failed', { model: resolvedId, status: res.status, durationMs })
-          throw new Error(
-            res.status === 429
-              ? 'Rate limited: max retries exceeded after 3 attempts'
-              : `Server error ${res.status}: max retries exceeded after 3 attempts`,
-          )
-        }
-        const retryAfterHeader = res.headers.get('Retry-After')
-        const waitMs = computeBackoffMs(attempt, retryAfterHeader, CALL_LLM_BASE_DELAY_MS)
-        onRateLimit?.(waitMs, attempt)
-        // Abortable backoff: rejects immediately if signal fires during the wait
-        await new Promise<void>((resolve, reject) => {
-          const timer = setTimeout(resolve, waitMs)
-          signal?.addEventListener('abort', () => {
-            clearTimeout(timer)
-            reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
-          }, { once: true })
-        })
-        continue
-      }
-
-      if (!res.ok) {
-        const durationMs = Math.round(performance.now() - startMs)
-        const text = await res.text().catch(() => res.statusText)
-        // Estimate tokens sent (rough approximation: 1 token ≈ 4 chars)
-        const bodyStr = JSON.stringify({ model: resolvedId, messages, stream: useStream })
-        const estimatedTokens = Math.round(bodyStr.length / 4)
-        // Parse structured error if available (e.g. tokens_limit_reached)
-        let parsedError: { code?: string; message?: string; details?: string } = {}
-        try { parsedError = JSON.parse(text)?.error ?? {} } catch { /* raw text fallback */ }
-        if (parsedError.code === 'tokens_limit_reached') {
-          // Extract the model token limit from the error message, e.g. "Max size: 8000 tokens."
-          const limitMatch = parsedError.message?.match(/Max size:\s*([\d,]+)\s*tokens/i)
-          const modelLimit = limitMatch ? parseInt(limitMatch[1].replace(',', ''), 10) : '?'
-          console.error('[callLLM] tokens_limit_reached', {
-            model: resolvedId,
-            estimatedTokensSent: estimatedTokens,
-            modelLimit,
-            overshootBy: typeof modelLimit === 'number' ? estimatedTokens - modelLimit : '?',
-            status: res.status,
-            durationMs,
-          })
-        } else {
-          console.error('callLLM failed', { model: resolvedId, status: res.status, estimatedTokensSent: estimatedTokens, durationMs })
-        }
-        throw new Error(`GitHub Models error ${res.status}: ${text}`)
-      }
-
-      if (!useStream) {
-        const data = await res.json()
-        return data.choices[0].message.content as string
-      }
-
-      const reader = res.body!.getReader()
-      const decoder = new TextDecoder()
-      let fullContent = ''
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        const raw = decoder.decode(value, { stream: true })
-        for (const line of raw.split('\n')) {
-          if (!line.startsWith('data: ')) continue
-          const payload = line.slice(6).trim()
-          if (payload === '[DONE]') continue
-          try {
-            const json = JSON.parse(payload)
-            const delta = json.choices?.[0]?.delta?.content
-            if (delta) {
-              fullContent += delta
-              onChunk?.(fullContent)
-            }
-          } catch (e) {
-            // Malformed SSE chunk — not all data: lines are valid JSON (e.g. [DONE])
-            console.warn('[callLLM] SSE parse error, skipping chunk:', (e as Error).message)
-          }
-        }
-      }
-      return fullContent
-    }
-
-    throw new Error('callLLM: unreachable')
-  }
+  // ── callLLM — bound to the current user + model selection ────────────────────
+  // Re-created when user / modelConfigs / selectedConfigId change.
+  // Passed via DI to useGenerationEngine and useSuggestionsEngine.
+  const callLLM = user
+    ? user.provider === 'github-models'
+      ? createGitHubModelsCallLLM(user, modelConfigs, selectedConfigId)
+      : create1MinAiCallLLM(user, modelConfigs, selectedConfigId)
+    : async () => { throw new Error('Not authenticated') }
 
   // ── useSuggestionsEngine hook (Story 2.6) ───────────────────────────────────
-  // Encapsulates suggestion generation with 3s cooldown + parseSuggestions (Story 2.7).
-  // callLLM is passed here because it depends on user.pat + selectedModel + models.
-  // modelConfigs + selectedConfigId passed for model routing (Story 6.x).
   const { suggestions, setSuggestions, generateSuggestions, isLoadingSuggestions } = useSuggestionsEngine({
     callLLM,
     modelConfigs,
@@ -321,9 +217,6 @@ export default function App() {
   })
 
   // ── useGenerationEngine hook (Story 2.5) ────────────────────────────────────
-  // Extracts all LLM orchestration logic from App.tsx.
-  // callLLM stays here (needs user.pat + selectedModel + models state).
-  // templateFiles provided by useTemplateFiles() (Story 2.6).
   const {
     generate,
     refine,
@@ -347,35 +240,26 @@ export default function App() {
         const list = prev || []
         const exists = list.some(g => g.id === generation.id)
         if (exists) {
-          // Refine of existing project → update in place (preserve pinned flag)
           return list.map(g => g.id === generation.id ? { ...generation, pinned: g.pinned } : g)
         }
-        // New generation → prepend, then enforce cap on unpinned items
         const newList = [generation, ...list]
         const pinned = newList.filter(g => g.pinned)
         const unpinned = newList.filter(g => !g.pinned)
-        // Keep only the HISTORY_MAX_UNPINNED most recent unpinned entries
         const trimmed = unpinned.slice(0, HISTORY_MAX_UNPINNED)
-        // Pinned items always come first
         return [...pinned, ...trimmed]
       })
-      // A new refine was applied — reset to "latest" view
       setActiveHistoryItemId(null)
-      // Select the first file of each new generation so the code viewer is populated
       if (generation.files.length > 0) {
         setSelectedFile(generation.files[0].path)
       }
-      // Clear suggestions while the new generation is settling;
-      // generateSuggestions fires in the background via useSuggestionsEngine (Story 2.6)
       setSuggestions([])
-      // Fire suggestions in the background after generation completes
       generateSuggestions(generation)
     },
   })
 
   const handleGenerate = () => {
     if (!user) {
-      toast.error('Please connect to GitHub first')
+      toast.error('Please connect first')
       return
     }
     generate(prompt)
@@ -419,9 +303,8 @@ export default function App() {
 
   const handleDeleteGeneration = (id: string) => {
     const target = (generations || []).find(g => g.id === id)
-    if (target?.pinned) return // pinned projects cannot be deleted
+    if (target?.pinned) return
     setGenerations(prev => (prev || []).filter(g => g.id !== id))
-    // If the deleted project is the currently displayed one, reset the workspace
     if (currentGeneration?.id === id) {
       setCurrentGeneration(null)
       setPrompt('')
@@ -436,7 +319,6 @@ export default function App() {
   const handleClearHistory = () => {
     const pinnedItems = (generations || []).filter(g => g.pinned)
     const removedCount = (generations || []).filter(g => !g.pinned).length
-    // Reset workspace if the current project is among the cleared ones
     if (currentGeneration && !currentGeneration.pinned) {
       setCurrentGeneration(null)
       setPrompt('')
@@ -459,7 +341,6 @@ export default function App() {
 
       const isCurrentlyPinned = target.pinned
       if (!isCurrentlyPinned) {
-        // Trying to pin: check if limit is reached
         const pinnedCount = list.filter(g => g.pinned).length
         if (pinnedCount >= HISTORY_MAX_PINS) {
           toast.error(`You can pin at most ${HISTORY_MAX_PINS} projects`)
@@ -468,7 +349,6 @@ export default function App() {
       }
 
       const updated = list.map(g => g.id === id ? { ...g, pinned: !g.pinned } : g)
-      // Re-sort: pinned first, then by timestamp descending
       const pinned = updated.filter(g => g.pinned).sort((a, b) => b.timestamp - a.timestamp)
       const unpinned = updated.filter(g => !g.pinned).sort((a, b) => b.timestamp - a.timestamp)
       toast.success(isCurrentlyPinned ? 'Project unpinned' : 'Project pinned')
@@ -484,16 +364,12 @@ export default function App() {
     }
     setActiveHistoryItemId(null)
     setActiveTab('code')
-    // Clear stale suggestions from the previous project — user can regenerate on demand
     setSuggestions([])
   }
 
   const handleRollback = (item: import('@/types').RefinementHistoryItem, _index: number) => {
     if (!currentGeneration) return
-    // Move the cursor — do NOT truncate refinementHistory yet.
-    // Truncation only happens when the user submits a new refine from this point.
     setActiveHistoryItemId(item.id)
-    // Restore the files snapshot for display (code viewer + preview)
     setCurrentGeneration(prev => prev ? { ...prev, files: item.files } : prev)
     if (item.files.length > 0) {
       setSelectedFile(item.files[0].path)
@@ -501,9 +377,40 @@ export default function App() {
     toast.success(`Viewing version: "${item.prompt.slice(0, 50)}${item.prompt.length > 50 ? '…' : ''}"`)
   }
 
+  const resetProject = () => {
+    setCurrentGeneration(null)
+    setPrompt('')
+    setSuggestions([])
+    setSelectedFile(null)
+    setRefinementInput('')
+    setActiveHistoryItemId(null)
+  }
+
+  const handleDisconnect = () => {
+    if (user) clearSessionForProvider(user.provider)
+    setUser(null)
+    setModelConfigs([])
+    setStoredCredsVersion(v => v + 1)
+    resetProject()
+  }
+
+  const handleSwitchProvider = async (targetType: ProviderType) => {
+    resetProject()
+    const saved = readCredentialForProvider(targetType)
+    if (saved) {
+      // Credential already saved — reconnect silently without leaving the main screen
+      setModelConfigs([])
+      await connectWithCredential(saved, targetType, true)
+    } else {
+      // No saved credential — go to login screen
+      if (user) sessionStorage.removeItem(ACTIVE_PROVIDER_KEY)
+      setUser(null)
+      setModelConfigs([])
+    }
+  }
+
   const handleExport = async () => {
     if (!currentGeneration) return
-
     try {
       await exportAsZip(currentGeneration)
       toast.success('Application exported successfully!')
@@ -514,6 +421,8 @@ export default function App() {
   }
 
   if (!user) {
+    // storedCredsVersion is read here so React re-renders when it changes
+    void storedCredsVersion
     return (
       <div className="min-h-screen flex items-center justify-center p-4">
         <Card className="w-full max-w-md p-8 text-center space-y-6 glow-accent">
@@ -528,45 +437,104 @@ export default function App() {
               AI-powered application generator
             </p>
           </div>
-          <div className="space-y-3 text-left">
-            <div className="space-y-1.5">
-              <label className="text-sm font-medium">
-                Personal Access Token
-              </label>
-              <Input
-                type="password"
-                placeholder="ghp_xxxxxxxxxxxxxxxxxxxx"
-                value={pat}
-                onChange={(e) => setPat(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handlePATConnect()}
-                autoFocus
-              />
-              <p className="text-xs text-muted-foreground">
-                Scopes requis&nbsp;: <code>read:user</code>, <code>models:read</code>
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Un abonnement <strong>GitHub Copilot</strong> est nécessaire pour accéder aux modèles IA.
-              </p>
-            </div>
-            <Button
-              className="w-full gradient-accent"
-              size="lg"
-              disabled={isConnectingPAT || !pat.trim()}
-              onClick={handlePATConnect}
-            >
-              {isConnectingPAT ? (
-                <>
-                  <div className="w-4 h-4 border-2 border-accent-foreground/20 border-t-accent-foreground rounded-full animate-spin mr-2" />
-                  Connecting…
-                </>
-              ) : (
-                <>
-                  <Key size={20} weight="bold" className="mr-2" />
-                  Connect with PAT
-                </>
-              )}
-            </Button>
-          </div>
+
+          {/* Provider tabs */}
+          <Tabs defaultValue={PROVIDERS[0].info.type}>
+            <TabsList className="w-full">
+              {PROVIDERS.map(provider => (
+                <TabsTrigger key={provider.info.type} value={provider.info.type} className="flex-1">
+                  {provider.info.name}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+
+            {PROVIDERS.map(provider => {
+              const savedCred = readCredentialForProvider(provider.info.type)
+              const isThisConnecting = connectingProvider === provider.info.type
+
+              return (
+                <TabsContent key={provider.info.type} value={provider.info.type} className="mt-4">
+                  {savedCred ? (
+                    // Credential already stored — show Connect / Forget buttons
+                    <div className="space-y-3 text-left">
+                      <p className="text-sm text-muted-foreground">
+                        A credential is already saved for {provider.info.name}.
+                      </p>
+                      <div className="flex gap-2">
+                        <Button
+                          className="flex-1 gradient-accent"
+                          size="lg"
+                          disabled={isConnecting}
+                          onClick={() => connectWithCredential(savedCred, provider.info.type, false)}
+                        >
+                          {isThisConnecting ? (
+                            <>
+                              <div className="w-4 h-4 border-2 border-accent-foreground/20 border-t-accent-foreground rounded-full animate-spin mr-2" />
+                              Connecting…
+                            </>
+                          ) : (
+                            <>
+                              <Key size={18} weight="bold" className="mr-2" />
+                              Connect
+                            </>
+                          )}
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="lg"
+                          disabled={isConnecting}
+                          onClick={() => {
+                            clearSessionForProvider(provider.info.type)
+                            setStoredCredsVersion(v => v + 1)
+                          }}
+                        >
+                          Forget
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    // No credential saved — show input form
+                    <div className="space-y-3 text-left">
+                      <div className="space-y-1.5">
+                        <label className="text-sm font-medium">
+                          {provider.info.credentialLabel}
+                        </label>
+                        <Input
+                          type="password"
+                          placeholder={provider.info.credentialPlaceholder}
+                          value={loginInputs[provider.info.type]}
+                          onChange={(e) => setLoginInputs(prev => ({ ...prev, [provider.info.type]: e.target.value }))}
+                          onKeyDown={(e) => e.key === 'Enter' && handleConnectProvider(provider.info.type)}
+                          autoFocus
+                        />
+                        <p className="text-xs text-muted-foreground">
+                          {provider.info.credentialHint}
+                        </p>
+                      </div>
+                      <Button
+                        className="w-full gradient-accent"
+                        size="lg"
+                        disabled={isConnecting || !loginInputs[provider.info.type].trim()}
+                        onClick={() => handleConnectProvider(provider.info.type)}
+                      >
+                        {isThisConnecting ? (
+                          <>
+                            <div className="w-4 h-4 border-2 border-accent-foreground/20 border-t-accent-foreground rounded-full animate-spin mr-2" />
+                            Connecting…
+                          </>
+                        ) : (
+                          <>
+                            <Key size={18} weight="bold" className="mr-2" />
+                            Connect with {provider.info.credentialLabel}
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                  )}
+                </TabsContent>
+              )
+            })}
+          </Tabs>
         </Card>
       </div>
     )
@@ -624,9 +592,7 @@ export default function App() {
                         {currentGeneration?.id === gen.id && (
                           <span className="text-xs px-1.5 py-0.5 bg-accent text-accent-foreground rounded shrink-0">Current</span>
                         )}
-                        {/* Action buttons — pin always visible; delete blocked on pinned items */}
                         <div className="flex items-center gap-1 shrink-0">
-                          {/* Pin / unpin button */}
                           <button
                             type="button"
                             onClick={(e) => { e.stopPropagation(); setDeletingId(null); handlePinGeneration(gen.id) }}
@@ -635,7 +601,6 @@ export default function App() {
                           >
                             <PushPin size={14} weight={gen.pinned ? 'fill' : 'bold'} />
                           </button>
-                          {/* Delete — only shown for unpinned items */}
                           {!gen.pinned && (
                             deletingId === gen.id ? (
                               <div className="flex items-center gap-1">
@@ -678,7 +643,6 @@ export default function App() {
                       </div>
                     </DropdownMenuItem>
                   ))}
-                  {/* Footer — clear unpinned history */}
                   {(generations || []).some(g => !g.pinned) && (
                     <>
                       <DropdownMenuSeparator />
@@ -731,16 +695,49 @@ export default function App() {
                 New project
               </Button>
             )}
-            <Avatar>
-              <AvatarImage src={user.avatar_url} alt={user.login} />
-              <AvatarFallback>{user.login[0].toUpperCase()}</AvatarFallback>
-            </Avatar>
-            <div className="flex flex-col items-start">
-              <span className="text-sm font-medium leading-tight">{user.login}</span>
-              <span className="text-xs text-muted-foreground leading-tight flex items-center gap-1">
-                <Key size={10} /> PAT
-              </span>
-            </div>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="flex items-center gap-2 rounded-lg px-2 py-1 hover:bg-accent/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Avatar>
+                    <AvatarImage src={user.avatar_url} alt={user.login} />
+                    <AvatarFallback>{user.login[0].toUpperCase()}</AvatarFallback>
+                  </Avatar>
+                  <div className="flex flex-col items-start">
+                    <span className="text-sm font-medium leading-tight">{user.login}</span>
+                    <span className="text-xs text-muted-foreground leading-tight flex items-center gap-1">
+                      <Key size={10} /> {PROVIDERS.find(p => p.info.type === user.provider)?.info.name ?? user.provider}
+                    </span>
+                  </div>
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+                  Signed in via {PROVIDERS.find(p => p.info.type === user.provider)?.info.name ?? user.provider}
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                {PROVIDERS.filter(p => p.info.type !== user.provider).map(p => (
+                  <DropdownMenuItem
+                    key={p.info.type}
+                    onClick={() => handleSwitchProvider(p.info.type)}
+                    className="gap-2 cursor-pointer"
+                  >
+                    <ArrowsLeftRight size={14} weight="bold" />
+                    Switch to {p.info.name}
+                  </DropdownMenuItem>
+                ))}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={handleDisconnect}
+                  className="gap-2 cursor-pointer text-destructive focus:text-destructive"
+                >
+                  <SignOut size={14} weight="bold" />
+                  Disconnect
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
       </header>
@@ -793,7 +790,7 @@ export default function App() {
                 </Select>
               </div>
           </div>
-          <Button 
+          <Button
             onClick={handleGenerate}
             disabled={isGenerating || !prompt.trim() || isLoadingTemplate}
             className="w-full gradient-accent"
@@ -931,7 +928,7 @@ export default function App() {
                     Raw response
                   </Button>
                 )}
-                <Button 
+                <Button
                   onClick={handleExport}
                   variant="outline"
                 >

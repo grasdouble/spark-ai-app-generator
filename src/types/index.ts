@@ -1,10 +1,8 @@
-export interface GitHubUser {
-  login: string
-  avatar_url: string
-  name: string
-  email?: string
-  pat: string
-}
+/**
+ * @deprecated Use AuthenticatedUser from '@/providers/types' instead.
+ * Kept as a type alias for backwards compatibility during migration.
+ */
+export type GitHubUser = import('@/providers/types').AuthenticatedUser
 
 export interface GeneratedFile {
   path: string
