@@ -208,10 +208,17 @@ Return ONLY a valid JSON object with this exact structure:
 {
   "files": [
     { "path": "src/App.tsx", "content": "full file content here" },
-    { "path": "src/index.css", "content": "full CSS content here" }
+    { "path": "src/index.css", "content": "full CSS content here" },
+    { "path": "src/components/MyComponent.tsx", "content": "full component content here" }
   ]
 }
-No markdown fences. Raw JSON only. Add extra entries only for custom components.
+No markdown fences. Raw JSON only.
+
+⚠️ CRITICAL — ALL imported files MUST be in the "files" array:
+- If App.tsx imports from './components/Foo', then 'src/components/Foo.tsx' MUST be in "files"
+- If App.tsx imports from './components/Bar', then 'src/components/Bar.tsx' MUST be in "files"
+- NEVER import a file you do not include — every relative import MUST have a matching entry
+- NEVER add comments like "// add separately" or "// implement separately" — provide the full code NOW
 
 JSON ESCAPING: All backslashes in string values MUST be double-escaped.
   ❌ "content": "const re = /\s+/g"  ✅ "content": "const re = /\\s+/g"
@@ -334,6 +341,7 @@ REMINDER: Follow the DESIGN GUIDELINES from the system prompt. The app must look
 ✓ ALL self-closing tags end with />
 ✓ ALL JSX attributes have proper spacing between them
 ✓ ALL try blocks have catch or finally clause
+✓ EVERY relative import (./components/Foo) has a matching file entry in the JSON output
 
 ${OUTPUT_FORMAT_RULES}`
 }

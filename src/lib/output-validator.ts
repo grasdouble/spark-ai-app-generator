@@ -247,6 +247,75 @@ function checkForbiddenImports(files: TemplateFile[]): string[] {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
+ * Checks that every relative import (e.g. `./components/Foo` or `../utils/bar`)
+ * in the generated files resolves to another file present in the same output set.
+ *
+ * This catches the common LLM mistake of importing a component it decided
+ * not to include in the JSON output (e.g. `import Foo from './components/Foo'`
+ * with a comment like "// add separately if necessary").
+ *
+ * Resolution rules (mirrors esbuild's spark-resolver):
+ *   - Try path as-is, with .tsx, .ts, .jsx, .js appended, and /index.{tsx,ts}
+ *   - Normalise the importer's directory to resolve relative paths
+ *
+ * @param files - The allowed (post-filter) file list
+ * @returns Array of warning strings, one per unresolved relative import
+ */
+function checkUnresolvedRelativeImports(files: TemplateFile[]): string[] {
+  const warnings: string[] = []
+  const filePaths = new Set(files.map(f => f.path))
+
+  // Helper: resolve a relative import path against an importer path
+  function resolveRelative(importerPath: string, importee: string): string {
+    const dir = importerPath.split('/').slice(0, -1).join('/')
+    const raw = `${dir}/${importee}`.split('/')
+    const out: string[] = []
+    for (const p of raw) {
+      if (p === '..') out.pop()
+      else if (p !== '.') out.push(p)
+    }
+    return out.join('/')
+  }
+
+  // Helper: check if a resolved base path matches any file (with or without extension)
+  function isResolved(base: string): boolean {
+    const candidates = [
+      base,
+      `${base}.tsx`,
+      `${base}.ts`,
+      `${base}.jsx`,
+      `${base}.js`,
+      `${base}/index.tsx`,
+      `${base}/index.ts`,
+    ]
+    return candidates.some(c => filePaths.has(c))
+  }
+
+  for (const file of files) {
+    if (!file.path.endsWith('.ts') && !file.path.endsWith('.tsx')) continue
+
+    const imports = extractImports(file.content)
+    for (const mod of imports) {
+      // Only check relative imports (start with ./ or ../)
+      if (!mod.startsWith('./') && !mod.startsWith('../')) continue
+
+      const resolved = resolveRelative(file.path, mod)
+      if (!isResolved(resolved)) {
+        warnings.push(
+          `Unresolved import '${mod}' in ${file.path} — the file '${resolved}.tsx' was not generated. The preview will fail.`,
+        )
+      }
+    }
+  }
+
+  return warnings
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// validateOutput
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
  * Validates the list of files produced by the LLM generation pipeline.
  *
  * Story 4.1: establishes the ValidationResult contract (zero LLM calls, pure fn)
@@ -297,6 +366,10 @@ export function validateOutput(files: TemplateFile[]): ValidationResult {
   // Step 3: Check App.tsx contract (on filtered files)
   const contractErrors = checkAppTsxContract(allowedFiles)
   errors.push(...contractErrors)
+
+  // Step 4: Check for unresolved relative imports between generated files
+  const unresolvedWarnings = checkUnresolvedRelativeImports(allowedFiles)
+  warnings.push(...unresolvedWarnings)
 
   return {
     valid: errors.length === 0,
