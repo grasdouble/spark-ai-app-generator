@@ -9,7 +9,7 @@ import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/components/ui/resizable'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, DropdownMenuLabel } from '@/components/ui/dropdown-menu'
-import { Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal, DownloadSimple, Key, PaperPlaneTilt, Plus, ClockClockwise, Trash, PushPin, Broom } from '@phosphor-icons/react'
+import { Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal, DownloadSimple, Key, PaperPlaneTilt, Plus, ClockClockwise, Trash, PushPin, Broom, FileCode } from '@phosphor-icons/react'
 import { useLocalStorage } from '@/hooks/use-local-storage'
 import { useGenerationEngine } from '@/hooks/use-generation-engine'
 import { useTemplateFiles } from '@/hooks/use-template-files'
@@ -22,6 +22,8 @@ import { SuggestionCard } from '@/components/SuggestionCard'
 import { GenerationLoader } from '@/components/GenerationLoader'
 import { LivePreview } from '@/components/LivePreview'
 import { RefinementHistory } from '@/components/RefinementHistory'
+import { RawResponseEditor, targetFromHistoryItem, targetFromGeneration } from '@/components/RawResponseEditor'
+import type { RawResponseEditorTarget } from '@/components/RawResponseEditor'
 import { exportAsZip } from '@/lib/export'
 import { computeBackoffMs } from '@/lib/retry'
 import type { ModelConfig } from '@/lib/model-router'
@@ -97,6 +99,8 @@ export default function App() {
   const [deletingId, setDeletingId] = useState<string | null>(null)
   /** Whether the "Clear history" confirmation is shown in the History dropdown. */
   const [confirmingClear, setConfirmingClear] = useState(false)
+  /** Target item currently open in the RawResponseEditor sheet. */
+  const [rawEditorTarget, setRawEditorTarget] = useState<RawResponseEditorTarget | null>(null)
 
   // ── Template loading (Story 2.6) ────────────────────────────────────────────
   const { templateFiles, templateManifest, isLoadingTemplate } = useTemplateFiles()
@@ -324,7 +328,9 @@ export default function App() {
     generate,
     refine,
     applySuggestion,
+    replayResponse,
     isGenerating,
+    isReplaying,
     rateLimitRetryAt,
     cancelGeneration,
     currentGeneration,
@@ -910,14 +916,29 @@ export default function App() {
                   History
                 </TabsTrigger>
               </TabsList>
-              <Button 
-                onClick={handleExport}
-                variant="outline"
-                className="ml-4"
-              >
-                <DownloadSimple size={18} weight="bold" className="mr-2" />
-                Export ZIP
-              </Button>
+              <div className="flex items-center gap-2 ml-4">
+                {currentGeneration?.rawResponse && (
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      const target = targetFromGeneration(currentGeneration)
+                      if (target) setRawEditorTarget(target)
+                    }}
+                    disabled={isGenerating || isReplaying}
+                    title="Inspect and replay the raw LLM response"
+                  >
+                    <FileCode size={18} weight="bold" className="mr-2" />
+                    Raw response
+                  </Button>
+                )}
+                <Button 
+                  onClick={handleExport}
+                  variant="outline"
+                >
+                  <DownloadSimple size={18} weight="bold" className="mr-2" />
+                  Export ZIP
+                </Button>
+              </div>
             </div>
 
             <TabsContent value="code" className="mt-6">
@@ -1007,6 +1028,7 @@ export default function App() {
                 items={currentGeneration?.refinementHistory || []}
                 activeItemId={activeHistoryItemId ?? currentGeneration?.refinementHistory?.at(-1)?.id}
                 onNavigate={handleRollback}
+                onOpenRawEditor={setRawEditorTarget}
               />
             </TabsContent>
           </Tabs>
@@ -1024,6 +1046,14 @@ export default function App() {
           </Card>
         )}
       </main>
+
+      <RawResponseEditor
+        open={rawEditorTarget !== null}
+        onOpenChange={(open) => { if (!open) setRawEditorTarget(null) }}
+        target={rawEditorTarget}
+        onReplay={replayResponse}
+        isReplaying={isReplaying}
+      />
     </div>
   )
 }

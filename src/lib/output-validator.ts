@@ -311,6 +311,107 @@ function checkUnresolvedRelativeImports(files: TemplateFile[]): string[] {
   return warnings
 }
 
+/**
+ * Auto-corrects relative import paths that the LLM got wrong during a refine.
+ *
+ * Common LLM mistake: `import X from './UploadZone'` when the file actually
+ * lives at `src/components/UploadZone.tsx` and the correct import from
+ * `src/App.tsx` should be `'./components/UploadZone'`.
+ *
+ * Algorithm:
+ *   For each relative import in each file:
+ *     1. Resolve it against the importer's path
+ *     2. If it already resolves to an existing file → leave it alone
+ *     3. Otherwise, extract the slug (basename without extension) and search
+ *        all known file paths for a match
+ *     4. If exactly one match is found, rewrite the import to the correct
+ *        relative path from the importer's directory
+ *
+ * @param files        - The files returned by the LLM (may have wrong paths)
+ * @param allKnownFiles - All files in the current generation (existing + new)
+ * @returns New array with corrected file contents (unchanged files are returned as-is)
+ */
+export function fixRelativeImportPaths(
+  files: TemplateFile[],
+  allKnownFiles: TemplateFile[],
+): TemplateFile[] {
+  const allPaths = allKnownFiles.map(f => f.path)
+
+  function resolveRelative(importerPath: string, importee: string): string {
+    const dir = importerPath.split('/').slice(0, -1).join('/')
+    const raw = `${dir}/${importee}`.split('/')
+    const out: string[] = []
+    for (const p of raw) {
+      if (p === '..') out.pop()
+      else if (p !== '.') out.push(p)
+    }
+    return out.join('/')
+  }
+
+  function isResolved(base: string): boolean {
+    const candidates = [
+      base, `${base}.tsx`, `${base}.ts`, `${base}.jsx`, `${base}.js`,
+      `${base}/index.tsx`, `${base}/index.ts`,
+    ]
+    return candidates.some(c => allPaths.includes(c))
+  }
+
+  // Build a relative path from `fromDir` to `toPath` (both are full project paths)
+  function makeRelative(fromDir: string, toPath: string): string {
+    // Strip extension for the import specifier
+    const toBase = toPath.replace(/\.(tsx|ts|jsx|js)$/, '')
+    const fromParts = fromDir ? fromDir.split('/') : []
+    const toParts = toBase.split('/')
+
+    // Find common prefix length
+    let common = 0
+    while (common < fromParts.length && common < toParts.length && fromParts[common] === toParts[common]) {
+      common++
+    }
+
+    const ups = fromParts.length - common
+    const rel = [...Array(ups).fill('..'), ...toParts.slice(common)].join('/')
+    return rel.startsWith('.') ? rel : `./${rel}`
+  }
+
+  return files.map(file => {
+    if (!file.path.endsWith('.ts') && !file.path.endsWith('.tsx')) return file
+
+    let content = file.content
+    let changed = false
+    const importerDir = file.path.split('/').slice(0, -1).join('/')
+
+    // Match all relative import specifiers: from './foo' or from "../bar"
+    const importRegex = /from\s+(['"])(\.\.?\/[^'"]+)\1/g
+    content = content.replace(importRegex, (match, quote, importee) => {
+      const resolved = resolveRelative(file.path, importee)
+
+      // Already resolves correctly → leave unchanged
+      if (isResolved(resolved)) return match
+
+      // Extract slug (basename without extension)
+      const slug = importee.split('/').pop()?.replace(/\.(tsx|ts|jsx|js)$/, '') ?? ''
+      if (!slug) return match
+
+      // Find all known files whose basename matches the slug
+      const candidates = allPaths.filter(p => {
+        const base = p.split('/').pop()?.replace(/\.(tsx|ts|jsx|js)$/, '') ?? ''
+        return base === slug
+      })
+
+      // Only fix if unambiguous (exactly one match)
+      if (candidates.length !== 1) return match
+
+      const corrected = makeRelative(importerDir, candidates[0])
+      changed = true
+      console.info(`[fixImportPaths] ${file.path}: '${importee}' → '${corrected}'`)
+      return `from ${quote}${corrected}${quote}`
+    })
+
+    return changed ? { ...file, content } : file
+  })
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // validateOutput
 // ─────────────────────────────────────────────────────────────────────────────

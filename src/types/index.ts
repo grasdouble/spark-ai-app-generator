@@ -19,6 +19,8 @@ export interface RefinementHistoryItem {
   type: 'initial' | 'refinement' | 'suggestion'
   /** Snapshot of the files at this point in history — enables rollback. */
   files: GeneratedFile[]
+  /** Raw LLM response string — stored to enable replay without a new API call. */
+  rawResponse?: string
 }
 
 export interface Generation {
@@ -30,6 +32,8 @@ export interface Generation {
   refinementHistory?: RefinementHistoryItem[]
   /** Whether this project is pinned — pinned projects are excluded from the 10-item cap and cannot be deleted. Max 2. */
   pinned?: boolean
+  /** Raw LLM response for the initial generation — stored to enable replay without a new API call. */
+  rawResponse?: string
 }
 
 export interface Suggestion {

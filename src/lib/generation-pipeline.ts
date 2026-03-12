@@ -61,6 +61,8 @@ export interface PipelineResult {
   intent: PipelineIntent
   files: TemplateFile[]
   validation: ValidationResult
+  /** Raw LLM response string — stored to enable replay without a new API call. */
+  rawResponse: string
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -320,5 +322,5 @@ export async function runGenerationPipeline(
     toast.error('Preview failed to compile — files are saved')
   }
 
-  return { intent, files: mergedFiles, validation }
+  return { intent, files: mergedFiles, validation, rawResponse }
 }

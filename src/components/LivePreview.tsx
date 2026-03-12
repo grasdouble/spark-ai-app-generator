@@ -109,7 +109,12 @@ async function compileBundle(
 ): Promise<string> {
   await getEsbuild()
 
-  const ENTRY = '__spark_entry__.tsx'
+  // Use `src/App.tsx` as the virtual entry path so that relative imports written
+  // by the LLM (e.g. `from './components/TokenGraph'`) resolve correctly against
+  // the virtual FS where components are stored under `src/components/`.
+  // Using a synthetic name like `__spark_entry__.tsx` puts the entry at the root,
+  // making `./components/Foo` resolve to `/components/Foo` (missing the `src/` prefix).
+  const ENTRY = 'src/App.tsx'
   const virtualFiles = new Map<string, string>([[ENTRY, appCode]])
   for (const f of componentFiles) {
     virtualFiles.set(f.path, f.code)
@@ -137,8 +142,9 @@ async function compileBundle(
           // ── All import resolution goes through here ──────────────────
           build.onResolve({ filter: /.*/ }, args => {
             const raw = resolveVirtualPath(args.importer, args.path)
-            // Try virtual file (with/without ext, with index)
-            for (const c of [
+
+            // Candidate list: raw path + common extensions + index variants
+            const candidates = [
               raw,
               raw.replace(/\.[^.]+$/, ''),
               `${raw}.tsx`,
@@ -149,7 +155,23 @@ async function compileBundle(
               `${raw}/index.ts`,
               `${raw}/index.jsx`,
               `${raw}/index.js`,
-            ]) {
+            ]
+
+            // Defensive fallback: if the LLM generates an import like `from './components/Foo'`
+            // from a file that is NOT under `src/`, `raw` may lack the `src/` prefix.
+            // With ENTRY = 'src/App.tsx' this should never happen for normal LLM output,
+            // but we keep the fallback as a safety net for edge cases.
+            const srcPrefixed = raw.startsWith('src/') ? [] : [
+              `src/${raw}`,
+              `src/${raw}.tsx`,
+              `src/${raw}.ts`,
+              `src/${raw}.jsx`,
+              `src/${raw}.js`,
+              `src/${raw}/index.tsx`,
+              `src/${raw}/index.ts`,
+            ]
+
+            for (const c of [...candidates, ...srcPrefixed]) {
               if (virtualFiles.has(c)) return { path: c, namespace: 'virtual' }
             }
             // Known external — served from SPARK_MODULES registry
@@ -170,7 +192,19 @@ async function compileBundle(
             loader: 'tsx',
           }))
           build.onLoad({ filter: /.*/, namespace: 'spark-ext' }, args => ({
-            contents: `module.exports = window.__sparkModules__[${JSON.stringify(args.path)}] ?? {}`,
+            // Setting `__esModule: true` tells esbuild's __toESM interop helper to use
+            // the module object as-is instead of wrapping it in `{ default: module.exports }`.
+            // Without this flag, `import { useKV } from '...'` compiles to
+            // `(0, import_hooks.default)(...)` which fails because the whole object (not
+            // the function) ends up as `.default`.
+            // With the flag: named exports resolve directly (import_hooks.useKV = fn) and
+            // `import Mod from '...'` gets `import_hooks.default = _m.default ?? _m`.
+            contents: [
+              `const _m = window.__sparkModules__[${JSON.stringify(args.path)}] ?? {};`,
+              `Object.defineProperty(module.exports, '__esModule', { value: true });`,
+              `Object.assign(module.exports, _m);`,
+              `if (module.exports.default === undefined) module.exports.default = _m;`,
+            ].join('\n'),
             loader: 'js',
           }))
           build.onLoad({ filter: /.*/, namespace: 'spark-empty' }, () => ({
@@ -239,12 +273,14 @@ const SPARK_MODULES: Record<string, unknown> = {
   // Utilities
   '@/lib/utils':                  { cn, clsx: cn },
   // @github/spark/hooks — the canonical import the LLM is instructed to use
-  '@github/spark/hooks':          { useKV },
-  '@github/spark':                { useKV },
-  '@/hooks/useKV':                { useKV },
-  '@/hooks/use-kv':               { useKV },
-  '@/lib/useKV':                  { useKV },
-  '@/lib/use-kv':                 { useKV },
+  // `default: useKV` handles `import useKV from '@github/spark/hooks'` (wrong but common LLM output)
+  // named `useKV` handles the correct `import { useKV } from '@github/spark/hooks'`
+  '@github/spark/hooks':          { useKV, default: useKV },
+  '@github/spark':                { useKV, default: useKV },
+  '@/hooks/useKV':                { useKV, default: useKV },
+  '@/hooks/use-kv':               { useKV, default: useKV },
+  '@/lib/useKV':                  { useKV, default: useKV },
+  '@/lib/use-kv':                 { useKV, default: useKV },
   // shadcn/ui
   '@/components/ui/accordion':    UIAccordion,
   '@/components/ui/alert':        UIAlert,

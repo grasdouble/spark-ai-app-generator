@@ -18,11 +18,12 @@ import type { TemplateFile, TemplateManifest } from '@/lib/template-loader'
 import { buildSystemPrompt, buildRefinePrompt, buildGeneratePrompt, selectContextLevel, selectContextFiles } from '@/lib/prompt-builders'
 import type { ContextLevel } from '@/lib/prompt-builders'
 import { estimateMessagesTokens, chooseContextLevel } from '@/lib/token-estimator'
-import { parseRefinementOutput } from '@/lib/response-parser'
+import { parseRefinementOutput, parseGenerationOutput } from '@/lib/response-parser'
 import { reviewGeneratedFiles } from '@/lib/code-reviewer'
-import { validateOutput } from '@/lib/output-validator'
+import { validateOutput, fixRelativeImportPaths } from '@/lib/output-validator'
 import { logLLMCall, measureLLMCall } from '@/lib/observability'
-import { runGenerationPipeline } from '@/lib/generation-pipeline'
+import { runGenerationPipeline, parseOutput } from '@/lib/generation-pipeline'
+import { repairJSON } from '@/lib/json-repairer'
 import type { ModelConfig, TaskType } from '@/lib/model-router'
 import { resolveModelId, resolveTokenLimit } from '@/lib/model-router'
 
@@ -96,7 +97,9 @@ export interface UseGenerationEngineReturn {
   generate: (prompt: string) => Promise<void>
   refine: (refinement: string) => Promise<void>
   applySuggestion: (suggestion: Suggestion) => Promise<void>
+  replayResponse: (raw: string, targetItemId: string) => Promise<void>
   isGenerating: boolean
+  isReplaying: boolean
   /**
    * When a 429 rate-limit retry is in progress, holds the timestamp (ms) at which
    * the next attempt will be made (Date.now() + waitMs). Null otherwise.
@@ -122,6 +125,7 @@ export function useGenerationEngine({
   activeHistoryItemId = null,
 }: UseGenerationEngineOptions): UseGenerationEngineReturn {
   const [isGenerating, setIsGenerating] = useState(false)
+  const [isReplaying, setIsReplaying] = useState(false)
   const [currentGeneration, setCurrentGeneration] = useState<Generation | null>(null)
   const [rateLimitRetryAt, setRateLimitRetryAt] = useState<number | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
@@ -275,7 +279,7 @@ export function useGenerationEngine({
         }
       }
 
-      const { files: mergedFiles, validation } = pipelineResult!
+      const { files: mergedFiles, validation, rawResponse: pipelineRawResponse } = pipelineResult!
 
       // AC #3: log filesGenerated count post-parse
       logLLMCall({
@@ -324,6 +328,7 @@ export function useGenerationEngine({
         prompt,
         files: allFiles,
         timestamp: Date.now(),
+        rawResponse: pipelineRawResponse,
         refinementHistory: [
           {
             id: `${generationId}-initial`,
@@ -331,6 +336,7 @@ export function useGenerationEngine({
             timestamp: Date.now(),
             type: 'initial',
             files: allFiles,
+            rawResponse: pipelineRawResponse,
           },
         ],
       }
@@ -410,6 +416,7 @@ export function useGenerationEngine({
                 originalPrompt: currentGeneration.prompt,
                 refinement,
                 currentFiles: contextFiles,
+                allFilePaths: currentGeneration.files.map(f => f.path),
                 contextLevel,
               }),
             },
@@ -471,8 +478,13 @@ export function useGenerationEngine({
         return
       }
 
+      // Auto-correct relative import paths the LLM may have shortened during refine
+      // e.g. `from './UploadZone'` → `from './components/UploadZone'`
+      // Uses all currently-known files as the reference set for slug matching.
+      const correctedFiles = fixRelativeImportPaths(parsedFiles, currentGeneration.files)
+
       // Story 4.1/4.2: post-refinement validation (advisory — no LLM calls)
-      const validation = validateOutput(parsedFiles)
+      const validation = validateOutput(correctedFiles)
       if (validation.errors.length > 0) {
         validation.errors.forEach(err => toast.error(err))
       }
@@ -490,6 +502,10 @@ export function useGenerationEngine({
         )
       }
 
+      // Merge: start from all existing files, overlay the reviewed (modified) ones,
+      // then append any new files the LLM added. This ensures custom component files
+      // (e.g. src/components/TokenGraph.tsx) that were NOT part of the refinement
+      // are never accidentally dropped when contextLevel was 'standard' or 'minimal'.
       const updatedFiles = currentGeneration.files.map(existingFile => {
         const modifiedFile = reviewResult.files.find(
           (f: TemplateFile) => f.path === existingFile.path,
@@ -508,6 +524,7 @@ export function useGenerationEngine({
         timestamp: Date.now(),
         type: 'refinement',
         files: updatedFiles,
+        rawResponse: refineResult,
       }
 
       // If the user rolled back to a previous version, truncate forward history
@@ -606,6 +623,7 @@ export function useGenerationEngine({
                 originalPrompt: currentGeneration.prompt,
                 refinement: refinementText,
                 currentFiles: contextFiles,
+                allFilePaths: currentGeneration.files.map(f => f.path),
                 contextLevel,
               }),
             },
@@ -711,6 +729,7 @@ export function useGenerationEngine({
         timestamp: Date.now(),
         type: 'suggestion',
         files: updatedFiles,
+        rawResponse: applyResult,
       }
 
       // If the user rolled back to a previous version, truncate forward history
@@ -750,11 +769,107 @@ export function useGenerationEngine({
     }
   }
 
+  /**
+   * Replays the post-LLM processing pipeline on an existing raw response string.
+   * No new API call is made — only repair → parse → validate → review.
+   * Updates the RefinementHistoryItem (or the Generation itself for 'initial') identified by targetItemId,
+   * then calls onGenerationSaved to persist.
+   *
+   * @param raw          - Raw LLM response string to re-process (may be user-edited)
+   * @param targetItemId - ID of the RefinementHistoryItem to update, or the Generation id for the initial entry
+   */
+  const replayResponse = async (raw: string, targetItemId: string): Promise<void> => {
+    if (!currentGeneration) return
+
+    setIsReplaying(true)
+    try {
+      // Determine intent from the target item
+      const history = currentGeneration.refinementHistory ?? []
+      const targetItem = history.find(i => i.id === targetItemId)
+      const isInitial = targetItem?.type === 'initial' || targetItemId === currentGeneration.id
+      const intent: 'new' | 'refine' = isInitial ? 'new' : 'refine'
+
+      // Step 1: repair JSON if needed (no LLM fallback — we're offline intentionally)
+      let rawForParse = raw
+      try {
+        const { repaired, strategy } = await repairJSON(raw, async () => {
+          throw new Error('LLM repair disabled during replay')
+        })
+        if (strategy !== 'none') {
+          console.info(`[replay] json repaired via strategy: ${strategy}`)
+        }
+        rawForParse = repaired
+      } catch {
+        // Local repair failed — try parsing as-is
+      }
+
+      // Step 2: parse
+      const parsedFiles = parseOutput(rawForParse, intent)
+
+      if (parsedFiles.length === 0) {
+        toast.warning('Replay produced no files — check the raw response JSON')
+        return
+      }
+
+      // Step 3: validate
+      const validation = validateOutput(parsedFiles)
+      if (validation.errors.length > 0) {
+        validation.errors.forEach(err => toast.error(err))
+      }
+      if (validation.warnings.length > 0) {
+        validation.warnings.forEach(warn => {
+          console.warn('[replay][output-validator]', warn)
+          toast.warning(warn)
+        })
+      }
+
+      // Step 4: review
+      const reviewResult = await reviewGeneratedFiles(validation.filteredFiles, callLLMForReview, 3)
+      if (reviewResult.totalIssues > 0) {
+        toast.success(`Fixed ${reviewResult.totalIssues} syntax issue(s) in ${reviewResult.fixedFiles.length} file(s)`)
+      }
+
+      // Step 5: merge reviewed files over the current generation's file set
+      const replayedFiles = reviewResult.files
+      const baseFiles = isInitial ? currentGeneration.files : (targetItem?.files ?? currentGeneration.files)
+      const updatedFiles = baseFiles.map(f => replayedFiles.find(r => r.path === f.path) ?? f)
+      replayedFiles.forEach(r => {
+        if (!baseFiles.find(f => f.path === r.path)) updatedFiles.push(r)
+      })
+
+      // Step 6: update the target history item and the generation's top-level files
+      // (the top-level files are updated only if the target is the latest item in history)
+      const updatedHistory = history.map(item =>
+        item.id === targetItemId
+          ? { ...item, files: updatedFiles, rawResponse: raw }
+          : item
+      )
+      const isLatest = history.length === 0 || history[history.length - 1].id === targetItemId
+      const generation: Generation = {
+        ...currentGeneration,
+        files: isLatest ? updatedFiles : currentGeneration.files,
+        rawResponse: isInitial ? raw : currentGeneration.rawResponse,
+        refinementHistory: updatedHistory,
+      }
+
+      setCurrentGeneration(generation)
+      onGenerationSaved(generation)
+      toast.success('Replay applied successfully!')
+    } catch (error) {
+      console.error('[replay] error:', error)
+      toast.error(error instanceof Error ? error.message : 'Replay failed')
+    } finally {
+      setIsReplaying(false)
+    }
+  }
+
   return {
     generate,
     refine,
     applySuggestion,
+    replayResponse,
     isGenerating,
+    isReplaying,
     rateLimitRetryAt,
     cancelGeneration,
     currentGeneration,

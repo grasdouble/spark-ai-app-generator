@@ -88,6 +88,11 @@ export interface BuildRefinePromptOptions {
   originalPrompt: string
   refinement: string
   currentFiles: Array<{ path: string; content: string; language: string }>
+  /**
+   * Full list of file paths in the app (including those omitted from context due to token budget).
+   * Used to warn the LLM not to drop imports to files it cannot see.
+   */
+  allFilePaths?: string[]
   /** Determines how much file context to include. Defaults to 'standard'. */
   contextLevel?: ContextLevel
 }
@@ -266,8 +271,31 @@ AVAILABLE LIBRARIES (already installed):
 - react (useState, useEffect, useRef, etc.)
 - shadcn/ui: button, card, input, textarea, select, dialog, tabs, badge, avatar, scroll-area, etc.
 - @github/spark/hooks: useKV(key, defaultValue) for persistent storage
-- d3 (v7): select, selectAll, scaleLinear, scaleBand, scaleOrdinal, axisBottom, axisLeft, line, arc, pie, etc.
-  Use with useRef + useEffect to render SVG charts. Example: import { select, scaleLinear } from 'd3'
+- d3 (v7): select, scaleLinear, scaleBand, scaleOrdinal, axisBottom, axisLeft, line, arc, pie, forceSimulation, forceLink, forceManyBody, forceCenter, hierarchy, tree, etc.
+  MANDATORY D3 PATTERN — always implement fully, NEVER stubs:
+  \`\`\`tsx
+  import * as d3 from 'd3'
+  import { useRef, useEffect } from 'react'
+  const Chart = ({ data }: { data: number[] }) => {
+    const svgRef = useRef<SVGSVGElement>(null)
+    useEffect(() => {
+      if (!svgRef.current || !data.length) return
+      const svg = d3.select(svgRef.current)
+      svg.selectAll('*').remove()
+      const width = svgRef.current.clientWidth || 400
+      const height = 300
+      const x = d3.scaleLinear().domain([0, data.length - 1]).range([40, width - 20])
+      const y = d3.scaleLinear().domain([0, d3.max(data) ?? 1]).range([height - 30, 10])
+      svg.append('path')
+        .datum(data)
+        .attr('fill', 'none').attr('stroke', '#6366f1').attr('stroke-width', 2)
+        .attr('d', d3.line<number>().x((_, i) => x(i)).y(d => y(d)).curve(d3.curveCatmullRom))
+      svg.append('g').attr('transform', \`translate(0,\${height - 30})\`).call(d3.axisBottom(x).ticks(5))
+      svg.append('g').attr('transform', 'translate(40,0)').call(d3.axisLeft(y).ticks(5))
+    }, [data])
+    return <svg ref={svgRef} width="100%" height={300} />
+  }
+  \`\`\`
 - tailwindcss: bg-background, text-foreground, bg-primary, bg-accent, etc.
 - sonner: toast.success('Message')
 
@@ -278,7 +306,9 @@ CRITICAL RULES:
 - NO external APIs or CDN links
 - DO NOT use @phosphor-icons/react or any icon libraries (use emoji or Unicode symbols instead)
 - Use useKV for data persistence
-- D3 charts: always use useRef<SVGSVGElement>(null) + useEffect for imperative D3 rendering`
+- D3 charts: always use useRef<SVGSVGElement>(null) + useEffect for imperative D3 rendering
+- NEVER generate placeholder/stub components — every component MUST be fully implemented with real logic and real rendering
+- NEVER write comments like "// Render nodes and edges", "// implement here", "// TODO" — write the actual code instead`
 
   return `You are an expert React/TypeScript developer specializing in Spark template applications.
 
@@ -342,6 +372,7 @@ REMINDER: Follow the DESIGN GUIDELINES from the system prompt. The app must look
 ✓ ALL JSX attributes have proper spacing between them
 ✓ ALL try blocks have catch or finally clause
 ✓ EVERY relative import (./components/Foo) has a matching file entry in the JSON output
+✓ NO stub components — every component renders real content, D3 charts use real useRef+useEffect+d3.select() code
 
 ${OUTPUT_FORMAT_RULES}`
 }
@@ -358,6 +389,7 @@ export function buildRefinePrompt({
   originalPrompt,
   refinement,
   currentFiles,
+  allFilePaths,
   contextLevel = 'standard',
 }: BuildRefinePromptOptions): string {
   // currentFiles is pre-filtered by the caller via selectContextFiles() before being passed here.
@@ -368,13 +400,21 @@ export function buildRefinePrompt({
     .map(f => `File: ${f.path}\n\`\`\`${f.language}\n${f.content}\n\`\`\``)
     .join('\n\n')
 
+  // Files that exist in the app but are NOT shown in context (omitted due to token budget)
+  const shownPaths = new Set(filesToShow.map(f => f.path))
+  const hiddenFiles = (allFilePaths ?? []).filter(p => !shownPaths.has(p))
+  const hiddenFilesNote = hiddenFiles.length > 0
+    ? `\n⚠️ THESE FILES EXIST BUT ARE NOT SHOWN (token budget) — DO NOT remove imports to them:\n${hiddenFiles.map(p => `  - ${p}`).join('\n')}\n`
+    : ''
+
   return `ORIGINAL APP: "${originalPrompt}"
 USER REFINEMENT: "${refinement}"
 
 CURRENT FILES:
 ${filesContext}
-
+${hiddenFilesNote}
 Apply the refinement. Return ONLY the files you are modifying. Do not return unchanged files.
+⚠️ CRITICAL: If App.tsx currently imports from a component file, you MUST preserve that import — do NOT remove it unless the refinement explicitly asks to remove that component.
 
 ⚠️ BEFORE RETURNING CODE - VALIDATION CHECKLIST:
 ✓ ALL event handlers use (e: React.EventType<HTMLElement>) with COLON, not (e<HTMLElement>)

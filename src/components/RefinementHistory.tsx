@@ -2,8 +2,10 @@ import { Card } from '@/components/ui/card'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { GitBranch, Sparkle, ClockCounterClockwise, ArrowRight } from '@phosphor-icons/react'
+import { GitBranch, Sparkle, ClockCounterClockwise, ArrowRight, Code } from '@phosphor-icons/react'
 import type { RefinementHistoryItem } from '@/types'
+import type { RawResponseEditorTarget } from '@/components/RawResponseEditor'
+import { targetFromHistoryItem } from '@/components/RawResponseEditor'
 
 interface RefinementHistoryProps {
   items: RefinementHistoryItem[]
@@ -14,9 +16,11 @@ interface RefinementHistoryProps {
    * The index is the position in the items array.
    */
   onNavigate?: (item: RefinementHistoryItem, index: number) => void
+  /** Opens the RawResponseEditor for the given target */
+  onOpenRawEditor?: (target: RawResponseEditorTarget) => void
 }
 
-export function RefinementHistory({ items, activeItemId, onNavigate }: RefinementHistoryProps) {
+export function RefinementHistory({ items, activeItemId, onNavigate, onOpenRawEditor }: RefinementHistoryProps) {
   if (!items || items.length === 0) {
     return (
       <Card className="p-6 text-center">
@@ -127,6 +131,20 @@ export function RefinementHistory({ items, activeItemId, onNavigate }: Refinemen
                           Restore this version
                         </>
                       )}
+                    </Button>
+                  )}
+                  {item.rawResponse && onOpenRawEditor && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 text-xs gap-1.5 text-muted-foreground hover:text-foreground"
+                      onClick={() => {
+                        const target = targetFromHistoryItem(item)
+                        if (target) onOpenRawEditor(target)
+                      }}
+                    >
+                      <Code size={12} weight="bold" />
+                      Raw response
                     </Button>
                   )}
                 </div>
