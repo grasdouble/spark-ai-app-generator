@@ -28,6 +28,8 @@ export interface Generation {
   timestamp: number
   suggestions?: string[]
   refinementHistory?: RefinementHistoryItem[]
+  /** Whether this project is pinned — pinned projects are excluded from the 10-item cap and cannot be deleted. Max 2. */
+  pinned?: boolean
 }
 
 export interface Suggestion {

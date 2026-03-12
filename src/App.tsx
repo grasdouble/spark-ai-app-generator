@@ -9,7 +9,7 @@ import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/components/ui/resizable'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator, DropdownMenuLabel } from '@/components/ui/dropdown-menu'
-import { Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal, DownloadSimple, Key, PaperPlaneTilt, Plus, ClockClockwise } from '@phosphor-icons/react'
+import { Sparkle, Code, Eye, ClockCounterClockwise, Lightning, SplitHorizontal, DownloadSimple, Key, PaperPlaneTilt, Plus, ClockClockwise, Trash, PushPin, Broom } from '@phosphor-icons/react'
 import { useLocalStorage } from '@/hooks/use-local-storage'
 import { useGenerationEngine } from '@/hooks/use-generation-engine'
 import { useTemplateFiles } from '@/hooks/use-template-files'
@@ -61,6 +61,12 @@ const EXAMPLE_PROMPTS = [
   'Expense split calculator for groups',
 ]
 
+// ── History limits ───────────────────────────────────────────────────────────
+/** Max non-pinned projects kept in history. Oldest unpinned items are evicted when exceeded. */
+const HISTORY_MAX_UNPINNED = 10
+/** Max number of projects that can be pinned simultaneously. */
+const HISTORY_MAX_PINS = 2
+
 // ── callLLM retry policy ─────────────────────────────────────────────────────
 // Centralised here so tests and Story 4.4 / Epic 6 can reference them.
 const CALL_LLM_MAX_RETRIES = 3
@@ -87,6 +93,10 @@ export default function App() {
    * Reset to null when a new refine is applied (which truncates forward history).
    */
   const [activeHistoryItemId, setActiveHistoryItemId] = useState<string | null>(null)
+  /** Id of the generation pending delete confirmation in the History dropdown. */
+  const [deletingId, setDeletingId] = useState<string | null>(null)
+  /** Whether the "Clear history" confirmation is shown in the History dropdown. */
+  const [confirmingClear, setConfirmingClear] = useState(false)
 
   // ── Template loading (Story 2.6) ────────────────────────────────────────────
   const { templateFiles, templateManifest, isLoadingTemplate } = useTemplateFiles()
@@ -330,10 +340,18 @@ export default function App() {
       setGenerations(prev => {
         const list = prev || []
         const exists = list.some(g => g.id === generation.id)
-        // Refine of existing project → update in place; new generation → prepend
-        return exists
-          ? list.map(g => g.id === generation.id ? generation : g)
-          : [generation, ...list]
+        if (exists) {
+          // Refine of existing project → update in place (preserve pinned flag)
+          return list.map(g => g.id === generation.id ? { ...generation, pinned: g.pinned } : g)
+        }
+        // New generation → prepend, then enforce cap on unpinned items
+        const newList = [generation, ...list]
+        const pinned = newList.filter(g => g.pinned)
+        const unpinned = newList.filter(g => !g.pinned)
+        // Keep only the HISTORY_MAX_UNPINNED most recent unpinned entries
+        const trimmed = unpinned.slice(0, HISTORY_MAX_UNPINNED)
+        // Pinned items always come first
+        return [...pinned, ...trimmed]
       })
       // A new refine was applied — reset to "latest" view
       setActiveHistoryItemId(null)
@@ -391,6 +409,65 @@ export default function App() {
     setSelectedFile(null)
     setRefinementInput('')
     setActiveHistoryItemId(null)
+  }
+
+  const handleDeleteGeneration = (id: string) => {
+    const target = (generations || []).find(g => g.id === id)
+    if (target?.pinned) return // pinned projects cannot be deleted
+    setGenerations(prev => (prev || []).filter(g => g.id !== id))
+    // If the deleted project is the currently displayed one, reset the workspace
+    if (currentGeneration?.id === id) {
+      setCurrentGeneration(null)
+      setPrompt('')
+      setSuggestions([])
+      setSelectedFile(null)
+      setRefinementInput('')
+      setActiveHistoryItemId(null)
+    }
+    toast.success('Project deleted from history')
+  }
+
+  const handleClearHistory = () => {
+    const pinnedItems = (generations || []).filter(g => g.pinned)
+    const removedCount = (generations || []).filter(g => !g.pinned).length
+    // Reset workspace if the current project is among the cleared ones
+    if (currentGeneration && !currentGeneration.pinned) {
+      setCurrentGeneration(null)
+      setPrompt('')
+      setSuggestions([])
+      setSelectedFile(null)
+      setRefinementInput('')
+      setActiveHistoryItemId(null)
+    }
+    setGenerations(pinnedItems)
+    if (removedCount > 0) {
+      toast.success(`History cleared — ${removedCount} project${removedCount > 1 ? 's' : ''} removed${pinnedItems.length > 0 ? `, ${pinnedItems.length} pinned kept` : ''}`)
+    }
+  }
+
+  const handlePinGeneration = (id: string) => {
+    setGenerations(prev => {
+      const list = prev || []
+      const target = list.find(g => g.id === id)
+      if (!target) return list
+
+      const isCurrentlyPinned = target.pinned
+      if (!isCurrentlyPinned) {
+        // Trying to pin: check if limit is reached
+        const pinnedCount = list.filter(g => g.pinned).length
+        if (pinnedCount >= HISTORY_MAX_PINS) {
+          toast.error(`You can pin at most ${HISTORY_MAX_PINS} projects`)
+          return list
+        }
+      }
+
+      const updated = list.map(g => g.id === id ? { ...g, pinned: !g.pinned } : g)
+      // Re-sort: pinned first, then by timestamp descending
+      const pinned = updated.filter(g => g.pinned).sort((a, b) => b.timestamp - a.timestamp)
+      const unpinned = updated.filter(g => !g.pinned).sort((a, b) => b.timestamp - a.timestamp)
+      toast.success(isCurrentlyPinned ? 'Project unpinned' : 'Project pinned')
+      return [...pinned, ...unpinned]
+    })
   }
 
   const handleViewGeneration = (generation: Generation) => {
@@ -513,31 +590,126 @@ export default function App() {
                     History
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-[400px] max-h-[500px] overflow-y-auto">
-                  <DropdownMenuLabel>Project History</DropdownMenuLabel>
+                <DropdownMenuContent align="end" className="w-[440px] max-h-[500px] overflow-y-auto">
+                  <DropdownMenuLabel className="flex items-center justify-between">
+                    <span>Project History</span>
+                    <span className="text-xs font-normal text-muted-foreground">
+                      {(generations || []).filter(g => !g.pinned).length}/{HISTORY_MAX_UNPINNED} · {(generations || []).filter(g => g.pinned).length}/{HISTORY_MAX_PINS} pinned
+                    </span>
+                  </DropdownMenuLabel>
                   <DropdownMenuSeparator />
                   {generations.map((gen) => (
                     <DropdownMenuItem
                       key={gen.id}
-                      onClick={() => handleViewGeneration(gen)}
-                      className="flex flex-col items-start gap-1 py-3 cursor-pointer"
+                      onSelect={(e) => e.preventDefault()}
+                      className="flex flex-col items-start gap-1 py-3 cursor-pointer focus:bg-accent/10"
                     >
                       <div className="flex items-center gap-2 w-full">
-                        <Code size={14} weight="duotone" className="text-muted-foreground shrink-0" />
-                        <span className="text-sm font-medium truncate flex-1">
+                        {gen.pinned
+                          ? <PushPin size={14} weight="fill" className="text-amber-500 shrink-0" />
+                          : <Code size={14} weight="duotone" className="text-muted-foreground shrink-0" />
+                        }
+                        <span
+                          className="text-sm font-medium truncate flex-1"
+                          onClick={() => { handleViewGeneration(gen); setDeletingId(null) }}
+                        >
                           {gen.prompt.slice(0, 50)}{gen.prompt.length > 50 ? '...' : ''}
                         </span>
                         {currentGeneration?.id === gen.id && (
-                          <span className="text-xs px-1.5 py-0.5 bg-accent text-accent-foreground rounded">Current</span>
+                          <span className="text-xs px-1.5 py-0.5 bg-accent text-accent-foreground rounded shrink-0">Current</span>
                         )}
+                        {/* Action buttons — pin always visible; delete blocked on pinned items */}
+                        <div className="flex items-center gap-1 shrink-0">
+                          {/* Pin / unpin button */}
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); setDeletingId(null); handlePinGeneration(gen.id) }}
+                            className={`p-1 rounded transition-colors ${gen.pinned ? 'text-amber-500 hover:text-amber-600 hover:bg-amber-500/10' : 'text-muted-foreground hover:text-amber-500 hover:bg-amber-500/10'}`}
+                            title={gen.pinned ? 'Unpin project' : 'Pin project'}
+                          >
+                            <PushPin size={14} weight={gen.pinned ? 'fill' : 'bold'} />
+                          </button>
+                          {/* Delete — only shown for unpinned items */}
+                          {!gen.pinned && (
+                            deletingId === gen.id ? (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={(e) => { e.stopPropagation(); handleDeleteGeneration(gen.id); setDeletingId(null) }}
+                                  className="text-xs px-2 py-0.5 rounded bg-destructive text-destructive-foreground hover:bg-destructive/80 transition-colors"
+                                >
+                                  Confirm
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => { e.stopPropagation(); setDeletingId(null) }}
+                                  className="text-xs px-2 py-0.5 rounded bg-muted hover:bg-muted/80 transition-colors"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); setDeletingId(gen.id) }}
+                                className="p-1 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                                title="Delete project"
+                              >
+                                <Trash size={14} weight="bold" />
+                              </button>
+                            )
+                          )}
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 text-xs text-muted-foreground pl-6">
+                      <div
+                        className="flex items-center gap-2 text-xs text-muted-foreground pl-6 w-full"
+                        onClick={() => { handleViewGeneration(gen); setDeletingId(null) }}
+                      >
                         <span>{new Date(gen.timestamp).toLocaleDateString()}</span>
                         <span>•</span>
                         <span>{gen.files.length} files</span>
+                        {gen.pinned && <span className="text-amber-500 font-medium">Pinned</span>}
                       </div>
                     </DropdownMenuItem>
                   ))}
+                  {/* Footer — clear unpinned history */}
+                  {(generations || []).some(g => !g.pinned) && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <div className="px-2 py-2">
+                        {confirmingClear ? (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs text-muted-foreground">Remove all unpinned projects?</span>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); handleClearHistory(); setConfirmingClear(false) }}
+                                className="text-xs px-2 py-1 rounded bg-destructive text-destructive-foreground hover:bg-destructive/80 transition-colors"
+                              >
+                                Confirm
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); setConfirmingClear(false) }}
+                                className="text-xs px-2 py-1 rounded bg-muted hover:bg-muted/80 transition-colors"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); setDeletingId(null); setConfirmingClear(true) }}
+                            className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-destructive transition-colors w-full"
+                          >
+                            <Broom size={13} weight="bold" />
+                            Clear history
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
