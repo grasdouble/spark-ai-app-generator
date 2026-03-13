@@ -10,6 +10,20 @@ export interface GeneratedFile {
   language: string
 }
 
+/**
+ * Token usage data returned by a callLLM invocation.
+ * For 1min.ai: parsed from aiRecord.usedToken (if available) or estimated via chars/4.
+ * For GitHub Models: estimated via chars/4 (OpenAI usage field is not exposed via GitHub proxy).
+ * `estimated` flag indicates whether the values are real API counts or heuristic estimates.
+ */
+export interface TokenUsage {
+  inputTokens: number
+  outputTokens: number
+  model: string
+  /** true if values are estimated (chars/4), false if read from the API response */
+  estimated: boolean
+}
+
 export interface RefinementHistoryItem {
   id: string
   prompt: string
@@ -19,6 +33,8 @@ export interface RefinementHistoryItem {
   files: GeneratedFile[]
   /** Raw LLM response string — stored to enable replay without a new API call. */
   rawResponse?: string
+  /** Aggregated token usage for all LLM calls in this history step. */
+  tokenUsage?: TokenUsage
 }
 
 export interface Generation {
@@ -32,6 +48,8 @@ export interface Generation {
   pinned?: boolean
   /** Raw LLM response for the initial generation — stored to enable replay without a new API call. */
   rawResponse?: string
+  /** Aggregated token usage across all LLM calls for this generation (initial + all refinements). */
+  sessionTokenUsage?: TokenUsage
 }
 
 export interface Suggestion {
@@ -73,4 +91,9 @@ export interface CallLLMOptions {
    * When aborted, callLLM throws a DOMException with name 'AbortError'.
    */
   signal?: AbortSignal
+  /**
+   * Called after a successful LLM response with token usage data.
+   * Providers report real API counts when available, or estimated values (estimated: true).
+   */
+  onTokenUsage?: (usage: TokenUsage) => void
 }

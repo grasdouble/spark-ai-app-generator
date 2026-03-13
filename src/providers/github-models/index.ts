@@ -7,10 +7,11 @@
  */
 
 import type { AIProvider, AuthenticatedUser, ProviderInfo } from '@/providers/types'
-import type { CallLLMOptions } from '@/types'
+import type { CallLLMOptions, TokenUsage } from '@/types'
 import type { ModelConfig } from '@/lib/model-router'
 import { resolveModelId } from '@/lib/model-router'
 import { computeBackoffMs } from '@/lib/retry'
+import { estimateTokens } from '@/lib/token-estimator'
 
 const CALL_LLM_MAX_RETRIES = 3
 const CALL_LLM_BASE_DELAY_MS = 1000
@@ -90,6 +91,7 @@ export function createGitHubModelsCallLLM(
     task,
     onRateLimit,
     signal,
+    onTokenUsage,
   }: CallLLMOptions): Promise<string> {
     const resolvedId = task ? resolveModelId(modelConfigs, selectedConfigId, task) : ''
     if (!resolvedId) throw new Error('Please select a model')
@@ -99,6 +101,7 @@ export function createGitHubModelsCallLLM(
       mode === 'json' && !useStream && resolvedId.toLowerCase().includes('openai')
 
     const startMs = performance.now()
+    const promptLengthChars = messages.reduce((sum, m) => sum + (m.content?.length ?? 0), 0)
 
     for (let attempt = 0; attempt <= CALL_LLM_MAX_RETRIES; attempt++) {
       const res = await fetch(INFERENCE_ENDPOINT, {
@@ -182,7 +185,14 @@ export function createGitHubModelsCallLLM(
 
       if (!useStream) {
         const data = await res.json()
-        return data.choices[0].message.content as string
+        const result = data.choices[0].message.content as string
+        onTokenUsage?.({
+          inputTokens: estimateTokens(messages.reduce((s, m) => s + m.content, '')),
+          outputTokens: estimateTokens(result),
+          model: resolvedId,
+          estimated: true,
+        } satisfies TokenUsage)
+        return result
       }
 
       // Streaming SSE
@@ -209,6 +219,12 @@ export function createGitHubModelsCallLLM(
           }
         }
       }
+      onTokenUsage?.({
+        inputTokens: estimateTokens(messages.reduce((s, m) => s + m.content, '')),
+        outputTokens: estimateTokens(fullContent),
+        model: resolvedId,
+        estimated: true,
+      } satisfies TokenUsage)
       return fullContent
     }
 

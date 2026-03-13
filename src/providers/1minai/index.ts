@@ -17,20 +17,70 @@
  */
 
 import type { AIProvider, AuthenticatedUser, ProviderInfo } from '@/providers/types'
-import type { CallLLMOptions } from '@/types'
+import type { CallLLMOptions, TokenUsage } from '@/types'
 import type { ModelConfig } from '@/lib/model-router'
 import { resolveModelId } from '@/lib/model-router'
 import { computeBackoffMs } from '@/lib/retry'
+import { estimateTokens } from '@/lib/token-estimator'
 
 const CALL_LLM_MAX_RETRIES = 3
 const CALL_LLM_BASE_DELAY_MS = 1000
 const RETRYABLE_STATUS_CODES = new Set([429, 500, 502, 503, 504])
 
-const BASE_URL = 'https://api.1min.ai'
+const BASE_URL = '/1minai-proxy'
 const CHAT_ENDPOINT = `${BASE_URL}/api/chat-with-ai`
 const CONVERSATION_ENDPOINT = `${BASE_URL}/api/conversations`
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
+/**
+ * Extracts token usage from a 1min.ai aiRecord object.
+ * 1min.ai may expose `usedToken` (total) or separate input/output counts.
+ * If none are found, falls back to an estimation from prompt/response char lengths.
+ */
+function extractTokenUsage(
+  aiRecord: Record<string, unknown> | null,
+  modelId: string,
+  promptLengthChars: number,
+  responseLengthChars: number,
+): TokenUsage {
+  // Try to read real token counts from the API response
+  if (aiRecord) {
+    // 1min.ai may expose usedToken (total) or { inputToken, outputToken } at top level or inside aiRecordDetail
+    const detail = aiRecord.aiRecordDetail as Record<string, unknown> | undefined
+    const inputTokens =
+      (aiRecord.inputToken as number | undefined) ??
+      (detail?.inputToken as number | undefined)
+    const outputTokens =
+      (aiRecord.outputToken as number | undefined) ??
+      (detail?.outputToken as number | undefined)
+    const usedToken =
+      (aiRecord.usedToken as number | undefined) ??
+      (detail?.usedToken as number | undefined)
+
+    if (inputTokens != null && outputTokens != null) {
+      return { inputTokens, outputTokens, model: modelId, estimated: false }
+    }
+    if (usedToken != null) {
+      // usedToken is total — split heuristically by input/output char ratio
+      const totalChars = promptLengthChars + responseLengthChars
+      const ratio = totalChars > 0 ? promptLengthChars / totalChars : 0.7
+      return {
+        inputTokens: Math.round(usedToken * ratio),
+        outputTokens: Math.round(usedToken * (1 - ratio)),
+        model: modelId,
+        estimated: false,
+      }
+    }
+  }
+  // Fallback: estimate from character lengths (1 token ≈ 4 chars)
+  return {
+    inputTokens: estimateTokens(promptLengthChars > 0 ? 'x'.repeat(promptLengthChars) : ''),
+    outputTokens: estimateTokens(responseLengthChars > 0 ? 'x'.repeat(responseLengthChars) : ''),
+    model: modelId,
+    estimated: true,
+  }
+}
 
 /**
  * Creates a new 1min.ai conversation and returns its UUID.
@@ -176,12 +226,16 @@ export function create1MinAiCallLLM(
     task,
     onRateLimit,
     signal,
+    onTokenUsage,
   }: CallLLMOptions): Promise<string> {
     const resolvedId = task ? resolveModelId(modelConfigs, selectedConfigId, task) : ''
     if (!resolvedId) throw new Error('Please select a model')
 
     const useStream = mode === 'streaming'
     const startMs = performance.now()
+
+    // Capture prompt length for token usage estimation/reporting
+    const promptLengthChars = messages.reduce((sum, m) => sum + (m.content?.length ?? 0), 0)
 
     // ── Step 1: Create a fresh conversation for this callLLM invocation ────────
     const conversationId = await createConversation(apiKey, resolvedId)
@@ -276,6 +330,7 @@ export function create1MinAiCallLLM(
         if (typeof result !== 'string') {
           throw new Error('[1minai] Unexpected response shape: ' + JSON.stringify(data).slice(0, 200))
         }
+        onTokenUsage?.(extractTokenUsage(data?.aiRecord ?? null, resolvedId, promptLengthChars, result.length))
         return result
       }
 
@@ -314,8 +369,17 @@ export function create1MinAiCallLLM(
               } catch (e) {
                 console.warn('[1minai] SSE parse error:', (e as Error).message)
               }
+            } else if (currentEvent === 'result' && onTokenUsage) {
+              // The 'result' event carries the final aiRecord with token counts
+              try {
+                const json = JSON.parse(payload)
+                onTokenUsage(extractTokenUsage(json?.aiRecord ?? null, resolvedId, promptLengthChars, fullContent.length))
+              } catch (e) {
+                // If parsing fails, fall back to estimation from accumulated content
+                onTokenUsage(extractTokenUsage(null, resolvedId, promptLengthChars, fullContent.length))
+              }
             }
-            // 'result' and 'done' events don't require action — fullContent is already complete
+            // 'done' event doesn't require action — fullContent is already complete
           }
         }
       }

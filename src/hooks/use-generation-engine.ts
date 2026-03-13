@@ -13,7 +13,7 @@
 
 import { useState, useRef } from 'react'
 import { toast } from 'sonner'
-import type { Generation, Suggestion, CallLLMOptions, RefinementHistoryItem } from '@/types'
+import type { Generation, Suggestion, CallLLMOptions, RefinementHistoryItem, TokenUsage } from '@/types'
 import type { TemplateFile, TemplateManifest } from '@/lib/template-loader'
 import { buildSystemPrompt, buildRefinePrompt, buildGeneratePrompt, selectContextLevel, selectContextFiles } from '@/lib/prompt-builders'
 import type { ContextLevel } from '@/lib/prompt-builders'
@@ -76,6 +76,24 @@ function degradeContextLevel(current: ContextLevel): ContextLevel | null {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Token usage accumulation helpers
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Merges a new TokenUsage into an accumulated total.
+ * The `estimated` flag is true if ANY contributing call was estimated.
+ */
+function mergeTokenUsage(acc: TokenUsage | undefined, next: TokenUsage): TokenUsage {
+  if (!acc) return { ...next }
+  return {
+    inputTokens: acc.inputTokens + next.inputTokens,
+    outputTokens: acc.outputTokens + next.outputTokens,
+    model: next.model, // keep the last model used
+    estimated: acc.estimated || next.estimated,
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Public interfaces
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -129,6 +147,8 @@ export function useGenerationEngine({
   const [currentGeneration, setCurrentGeneration] = useState<Generation | null>(null)
   const [rateLimitRetryAt, setRateLimitRetryAt] = useState<number | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
+  /** Accumulates token usage across the entire session (all generate/refine/apply calls). */
+  const sessionTokenUsageRef = useRef<TokenUsage | undefined>(undefined)
 
   /** Cancels any in-progress generation, including rate-limit backoff waits. */
   const cancelGeneration = () => {
@@ -213,12 +233,17 @@ export function useGenerationEngine({
         const promptLengthChars = options.messages.reduce((sum, m) => sum + (m.content?.length ?? 0), 0)
         let result = ''
         let generateError: string | undefined
+        let stepTokenUsage: TokenUsage | undefined
         try {
           result = await callLLM({
             ...options,
             task: 'generate',
             onRateLimit,
             signal,
+            onTokenUsage: (usage) => {
+              stepTokenUsage = mergeTokenUsage(stepTokenUsage, usage)
+              sessionTokenUsageRef.current = mergeTokenUsage(sessionTokenUsageRef.current, usage)
+            },
           })
           if (!result || result.trim() === '') {
             throw new Error('Empty response from LLM')
@@ -323,12 +348,14 @@ export function useGenerationEngine({
       })
 
       const generationId = Date.now().toString()
+      const generateTokenUsage = sessionTokenUsageRef.current
       const generation: Generation = {
         id: generationId,
         prompt,
         files: allFiles,
         timestamp: Date.now(),
         rawResponse: pipelineRawResponse,
+        sessionTokenUsage: generateTokenUsage,
         refinementHistory: [
           {
             id: `${generationId}-initial`,
@@ -337,6 +364,7 @@ export function useGenerationEngine({
             type: 'initial',
             files: allFiles,
             rawResponse: pipelineRawResponse,
+            tokenUsage: generateTokenUsage,
           },
         ],
       }
@@ -403,6 +431,7 @@ export function useGenerationEngine({
 
       let refineResult = ''
       let refineLengthChars = 0
+      let refineStepTokenUsage: TokenUsage | undefined
       while (true) {
         const contextFiles = selectContextFiles(contextLevel, currentGeneration.files)
 
@@ -433,6 +462,10 @@ export function useGenerationEngine({
             task: 'refine',
             onRateLimit,
             signal,
+            onTokenUsage: (usage) => {
+              refineStepTokenUsage = mergeTokenUsage(refineStepTokenUsage, usage)
+              sessionTokenUsageRef.current = mergeTokenUsage(sessionTokenUsageRef.current, usage)
+            },
           })
           logLLMCall({
             model: resolveModelId(modelConfigs, selectedConfigId, 'refine'),
@@ -525,6 +558,7 @@ export function useGenerationEngine({
         type: 'refinement',
         files: updatedFiles,
         rawResponse: refineResult,
+        tokenUsage: refineStepTokenUsage,
       }
 
       // If the user rolled back to a previous version, truncate forward history
@@ -540,6 +574,7 @@ export function useGenerationEngine({
         prompt: currentGeneration.prompt,
         files: updatedFiles,
         timestamp: Date.now(),
+        sessionTokenUsage: sessionTokenUsageRef.current,
         refinementHistory: [...truncatedHistory, refinementItem],
       }
       setCurrentGeneration(generation)
@@ -610,6 +645,7 @@ export function useGenerationEngine({
 
       let applyResult = ''
       let applyLengthChars = 0
+      let applyStepTokenUsage: TokenUsage | undefined
       while (true) {
         const contextFiles = selectContextFiles(contextLevel, currentGeneration.files)
 
@@ -640,6 +676,10 @@ export function useGenerationEngine({
             task: 'refine',
             onRateLimit,
             signal,
+            onTokenUsage: (usage) => {
+              applyStepTokenUsage = mergeTokenUsage(applyStepTokenUsage, usage)
+              sessionTokenUsageRef.current = mergeTokenUsage(sessionTokenUsageRef.current, usage)
+            },
           })
           logLLMCall({
             model: resolveModelId(modelConfigs, selectedConfigId, 'refine'),
@@ -730,6 +770,7 @@ export function useGenerationEngine({
         type: 'suggestion',
         files: updatedFiles,
         rawResponse: applyResult,
+        tokenUsage: applyStepTokenUsage,
       }
 
       // If the user rolled back to a previous version, truncate forward history
@@ -745,6 +786,7 @@ export function useGenerationEngine({
         prompt: currentGeneration.prompt,
         files: updatedFiles,
         timestamp: Date.now(),
+        sessionTokenUsage: sessionTokenUsageRef.current,
         refinementHistory: [...truncatedHistory, refinementItem],
       }
 

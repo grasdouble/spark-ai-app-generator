@@ -30,6 +30,11 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/github-models-proxy/, ''),
       },
+      '/1minai-proxy': {
+        target: 'https://api.1min.ai',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/1minai-proxy/, ''),
+      },
     },
   },
   optimizeDeps: {

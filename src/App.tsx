@@ -15,7 +15,7 @@ import { useGenerationEngine } from '@/hooks/use-generation-engine'
 import { useTemplateFiles } from '@/hooks/use-template-files'
 import { useSuggestionsEngine } from '@/hooks/use-suggestions-engine'
 import { toast } from 'sonner'
-import type { Generation, Suggestion } from '@/types'
+import type { Generation, Suggestion, TokenUsage } from '@/types'
 import { FileTree } from '@/components/FileTree'
 import { CodeViewer } from '@/components/CodeViewer'
 import { SuggestionCard } from '@/components/SuggestionCard'
@@ -72,6 +72,27 @@ function clearSessionForProvider(provider: ProviderType) {
       sessionStorage.removeItem(ACTIVE_PROVIDER_KEY)
     }
   } catch {}
+}
+
+// ── Token usage formatting ────────────────────────────────────────────────────
+
+function formatTokenCount(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`
+  return String(n)
+}
+
+function TokenBadge({ usage, className = '' }: { usage: TokenUsage; className?: string }) {
+  const total = usage.inputTokens + usage.outputTokens
+  const label = `${formatTokenCount(usage.inputTokens)}↑ ${formatTokenCount(usage.outputTokens)}↓ (${formatTokenCount(total)} total${usage.estimated ? ', est.' : ''})`
+  return (
+    <span
+      title={`Input: ${usage.inputTokens.toLocaleString()} tokens, Output: ${usage.outputTokens.toLocaleString()} tokens${usage.estimated ? ' (estimated)' : ''} — Model: ${usage.model}`}
+      className={`inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] text-muted-foreground font-mono select-none ${className}`}
+    >
+      {label}
+    </span>
+  )
 }
 
 const EXAMPLE_PROMPTS = [
@@ -717,6 +738,15 @@ export default function App() {
                 <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
                   Signed in via {PROVIDERS.find(p => p.info.type === user.provider)?.info.name ?? user.provider}
                 </DropdownMenuLabel>
+                {currentGeneration?.sessionTokenUsage && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <div className="px-2 py-1.5">
+                      <p className="text-[10px] text-muted-foreground mb-1">Session tokens</p>
+                      <TokenBadge usage={currentGeneration.sessionTokenUsage} />
+                    </div>
+                  </>
+                )}
                 <DropdownMenuSeparator />
                 {PROVIDERS.filter(p => p.info.type !== user.provider).map(p => (
                   <DropdownMenuItem
@@ -914,6 +944,9 @@ export default function App() {
                 </TabsTrigger>
               </TabsList>
               <div className="flex items-center gap-2 ml-4">
+                {currentGeneration?.sessionTokenUsage && (
+                  <TokenBadge usage={currentGeneration.sessionTokenUsage} />
+                )}
                 {currentGeneration?.rawResponse && (
                   <Button
                     variant="outline"

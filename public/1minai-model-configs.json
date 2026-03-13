@@ -4,7 +4,7 @@
     "name": "Quality",
     "description": "Best output quality — Claude Sonnet 4.6 / GPT-4.1",
     "tasks": {
-      "generate": { "modelId": "gpt-5.1-codex", "tokenLimit": 80000 },
+      "generate": { "modelId": "gpt-5.1-codex", "tokenLimit": 128000 },
       "review":   { "modelId": "gpt-5.1-codex", "tokenLimit": 80000 },
       "refine":   { "modelId": "gpt-4.1",           "tokenLimit": 80000 },
       "suggest":  { "modelId": "gpt-4.1-mini",      "tokenLimit": 80000 }
