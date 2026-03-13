@@ -153,6 +153,7 @@ export const oneMinAiProvider: AIProvider = {
     credentialLabel: 'API Key',
     credentialPlaceholder: 'your-1minai-api-key',
     credentialHint: 'Get your API key at docs.1min.ai/docs/api/create-api-key',
+    enabled: false,
   } satisfies ProviderInfo,
 
   async authenticate(credential: string): Promise<AuthenticatedUser> {

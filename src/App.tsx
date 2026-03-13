@@ -31,6 +31,7 @@ import { githubModelsProvider, createGitHubModelsCallLLM } from '@/providers/git
 import { oneMinAiProvider, create1MinAiCallLLM } from '@/providers/1minai'
 
 const PROVIDERS = [githubModelsProvider, oneMinAiProvider]
+const ENABLED_PROVIDERS = PROVIDERS.filter(p => p.info.enabled !== false)
 
 // ── Persistence boundary ─────────────────────────────────────────────────────
 // Builder tool state (history, session): useLocalStorage from '@/hooks/use-local-storage'
@@ -460,16 +461,16 @@ export default function App() {
           </div>
 
           {/* Provider tabs */}
-          <Tabs defaultValue={PROVIDERS[0].info.type}>
+          <Tabs defaultValue={ENABLED_PROVIDERS[0].info.type}>
             <TabsList className="w-full">
-              {PROVIDERS.map(provider => (
+              {ENABLED_PROVIDERS.map(provider => (
                 <TabsTrigger key={provider.info.type} value={provider.info.type} className="flex-1">
                   {provider.info.name}
                 </TabsTrigger>
               ))}
             </TabsList>
 
-            {PROVIDERS.map(provider => {
+            {ENABLED_PROVIDERS.map(provider => {
               const savedCred = readCredentialForProvider(provider.info.type)
               const isThisConnecting = connectingProvider === provider.info.type
 
@@ -748,7 +749,7 @@ export default function App() {
                   </>
                 )}
                 <DropdownMenuSeparator />
-                {PROVIDERS.filter(p => p.info.type !== user.provider).map(p => (
+                {ENABLED_PROVIDERS.filter(p => p.info.type !== user.provider).map(p => (
                   <DropdownMenuItem
                     key={p.info.type}
                     onClick={() => handleSwitchProvider(p.info.type)}

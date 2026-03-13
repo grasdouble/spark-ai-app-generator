@@ -20,6 +20,11 @@ export interface ProviderInfo {
   credentialLabel: string
   credentialPlaceholder: string
   credentialHint: string
+  /**
+   * When false, the provider is hidden from the UI and cannot be selected.
+   * Defaults to true when omitted.
+   */
+  enabled?: boolean
 }
 
 // ── Authenticated user (provider-agnostic) ────────────────────────────────────
