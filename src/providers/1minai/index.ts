@@ -6,10 +6,12 @@
  * Key differences from GitHub Models:
  * - Auth header: `API-KEY: <key>` (not `Authorization: Bearer`)
  * - No native messages[] array — uses a single `promptObject.prompt` string
- * - Multi-turn is handled via the Conversation API:
- *     1. A conversation is created at the start of each callLLM sequence
- *     2. Each subsequent message in the thread is sent with `conversationId`
- *     3. The conversation is kept in memory per callLLM invocation
+ * - System + user prompts are split across two turns in a fresh conversation:
+ *     1. A conversation is created per callLLM invocation
+ *     2. The system prompt is sent as the first message (non-streaming, no retry)
+ *     3. The user prompt is sent as the second message with full retry + streaming logic
+ *   This avoids hitting 1min.ai's effective payload size limits that occur when
+ *   concatenating a large system prompt + user prompt into a single `prompt` field.
  * - Streaming uses SSE events: { event: 'content', data: { content: '...' } }
  * - Non-streaming response: aiRecord.aiRecordDetail.resultObject[0]
  */
@@ -31,29 +33,9 @@ const CONVERSATION_ENDPOINT = `${BASE_URL}/api/conversations`
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 /**
- * Flattens a messages[] array (OpenAI format) into a single prompt string.
- * The system message is prepended as a "Context:" block so the LLM still
- * receives it as instruction — 1min.ai has no separate system role.
- */
-function flattenMessages(
-  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
-): string {
-  const parts: string[] = []
-  for (const msg of messages) {
-    if (msg.role === 'system') {
-      parts.push(`[System instructions]\n${msg.content}`)
-    } else if (msg.role === 'user') {
-      parts.push(`[User]\n${msg.content}`)
-    } else if (msg.role === 'assistant') {
-      parts.push(`[Assistant]\n${msg.content}`)
-    }
-  }
-  return parts.join('\n\n---\n\n')
-}
-
-/**
  * Creates a new 1min.ai conversation and returns its UUID.
- * Used to enable multi-turn exchanges (e.g. JSON repair retries).
+ * Each callLLM invocation gets its own fresh conversation so the system prompt
+ * is sent as the first turn, then the user message follows.
  */
 async function createConversation(apiKey: string, modelId: string): Promise<string> {
   const res = await fetch(CONVERSATION_ENDPOINT, {
@@ -74,6 +56,41 @@ async function createConversation(apiKey: string, modelId: string): Promise<stri
   }
   const data = await res.json()
   return data.conversation.uuid as string
+}
+
+/**
+ * Sends a single non-streaming message into an existing conversation.
+ * Used to prime the conversation with system instructions before the final user message.
+ */
+async function sendConversationTurn(
+  apiKey: string,
+  modelId: string,
+  conversationId: string,
+  prompt: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await fetch(CHAT_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'API-KEY': apiKey },
+    body: JSON.stringify({
+      type: 'UNIFY_CHAT_WITH_AI',
+      model: modelId,
+      promptObject: {
+        prompt,
+        conversationId,
+        settings: {
+          historySettings: { isMixed: false, historyMessageLimit: 20 },
+        },
+      },
+    }),
+    signal,
+  })
+  // We intentionally ignore the response body — this turn only exists to build
+  // conversation history. Errors are surfaced so the caller can abort.
+  if (!res.ok) {
+    const text = await res.text().catch(() => res.statusText)
+    throw new Error(`1min.ai: conversation priming failed (${res.status}): ${text}`)
+  }
 }
 
 // ── Provider ──────────────────────────────────────────────────────────────────
@@ -135,11 +152,15 @@ export const oneMinAiProvider: AIProvider = {
 
 /**
  * Returns a callLLM function bound to the current user + model selection.
- * Handles multi-turn via 1min.ai Conversation API:
- *   - If messages[] has > 1 entry (multi-turn / JSON repair retry), a conversation
- *     is created first and the full history is reconstructed via conversationId +
- *     historySettings.
- *   - Single-turn calls skip conversation creation for efficiency.
+ *
+ * Strategy — split system + user across two conversation turns:
+ *   1. Create a fresh conversation for every callLLM invocation.
+ *   2. If there is a system message, send it first (non-streaming, no retry) as a
+ *      "priming" turn. This avoids the 500 that occurs when a very large system
+ *      prompt and a large user prompt are concatenated into a single `prompt` field.
+ *   3. For multi-turn messages (> system + one user), replay intermediate messages
+ *      into the conversation before the final user message.
+ *   4. Send the final user message with full retry + streaming logic.
  */
 export function create1MinAiCallLLM(
   user: AuthenticatedUser,
@@ -162,77 +183,43 @@ export function create1MinAiCallLLM(
     const useStream = mode === 'streaming'
     const startMs = performance.now()
 
-    // ── Multi-turn: create a conversation and replay history ──────────────────
-    // When the pipeline sends multiple messages (e.g. system + user + assistant + user
-    // for JSON repair retries), we use 1min.ai's Conversation API to maintain context.
-    let conversationId: string | undefined
-    let effectiveMessages = messages
+    // ── Step 1: Create a fresh conversation for this callLLM invocation ────────
+    const conversationId = await createConversation(apiKey, resolvedId)
 
-    const isMultiTurn = messages.length > 2 // system + user = single turn; anything more = multi-turn
-
-    if (isMultiTurn) {
-      conversationId = await createConversation(apiKey, resolvedId)
-
-      // Send all messages except the last one as history (non-streaming, no retry)
-      // so the conversation has context before the final message.
-      for (let i = 0; i < messages.length - 1; i++) {
-        const msg = messages[i]
-        if (msg.role === 'system') continue // system handled via flattening in the final message
-
-        await fetch(useStream ? `${CHAT_ENDPOINT}?isStreaming=false` : CHAT_ENDPOINT, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'API-KEY': apiKey },
-          body: JSON.stringify({
-            type: 'UNIFY_CHAT_WITH_AI',
-            model: resolvedId,
-            promptObject: {
-              prompt: msg.content,
-              conversationId,
-              settings: {
-                historySettings: { isMixed: false, historyMessageLimit: 20 },
-              },
-            },
-          }),
-          signal,
-        })
-      }
-      // Only the last user message will be sent with full retry logic below
-      effectiveMessages = messages.slice(-1)
-    }
-
-    // ── Build the final prompt ────────────────────────────────────────────────
-    // For single-turn: flatten all messages (system + user) into one prompt string.
-    // For multi-turn: send only the final message; context is in the conversation.
+    // ── Step 2: Prime the conversation with the system message (if present) ────
+    // Sending the system prompt as a separate first turn avoids exceeding 1min.ai's
+    // effective prompt-field size limit when the system prompt is very large.
     const systemMsg = messages.find(m => m.role === 'system')
-    const lastUserMsg = messages.filter(m => m.role === 'user').at(-1)
-
-    let finalPrompt: string
-    if (isMultiTurn && lastUserMsg) {
-      finalPrompt = lastUserMsg.content
-    } else {
-      finalPrompt = flattenMessages(effectiveMessages)
+    if (systemMsg) {
+      await sendConversationTurn(apiKey, resolvedId, conversationId, systemMsg.content, signal)
     }
+
+    // ── Step 3: Replay intermediate messages for multi-turn context ────────────
+    // All messages except the system message and the last user message are sent
+    // as history turns so the model has full context.
+    const nonSystemMessages = messages.filter(m => m.role !== 'system')
+    const historyMessages = nonSystemMessages.slice(0, -1)
+    for (const msg of historyMessages) {
+      await sendConversationTurn(apiKey, resolvedId, conversationId, msg.content, signal)
+    }
+
+    // ── Step 4: Build the final user prompt ────────────────────────────────────
+    // This is the last user message (or the only message if no system prompt exists).
+    const lastMsg = nonSystemMessages.at(-1)
+    const finalPrompt = lastMsg?.content ?? ''
+    if (!finalPrompt) throw new Error('[1minai] No user message found in messages array')
 
     const promptObject: Record<string, unknown> = {
       prompt: finalPrompt,
-      ...(conversationId
-        ? {
-            conversationId,
-            settings: {
-              historySettings: { isMixed: false, historyMessageLimit: 20 },
-            },
-          }
-        : {}),
-    }
-
-    // For single-turn with a system message, prepend it to the prompt
-    if (!isMultiTurn && systemMsg && lastUserMsg) {
-      promptObject.prompt = `[System instructions]\n${systemMsg.content}\n\n---\n\n${lastUserMsg.content}`
+      conversationId,
+      settings: {
+        historySettings: { isMixed: false, historyMessageLimit: 20 },
+      },
     }
 
     const url = useStream ? `${CHAT_ENDPOINT}?isStreaming=true` : CHAT_ENDPOINT
 
-    // ── Retry loop ────────────────────────────────────────────────────────────
+    // ── Step 5: Retry loop for the final user message ─────────────────────────
     for (let attempt = 0; attempt <= CALL_LLM_MAX_RETRIES; attempt++) {
       const res = await fetch(url, {
         method: 'POST',
