@@ -1,3 +1,11 @@
+# ⚠️ ARCHIVED — No longer maintained
+
+> This repository has been archived and is frozen.
+> No new features, bug fixes, or commits will be made.
+> It is preserved here for historical reference only.
+
+---
+
 # Spark — AI-Powered Application Generator
 
 A web application that recreates the GitHub Spark experience: authenticate with an AI provider, describe your idea in plain language, and get a fully functional React application generated in seconds. Iterate with refinements, preview live, and export as a ZIP.
