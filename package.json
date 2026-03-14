@@ -59,7 +59,7 @@
         "date-fns": "^3.6.0",
         "embla-carousel-react": "^8.5.2",
         "esbuild-wasm": "^0.27.3",
-        "framer-motion": "^12.6.2",
+        "framer-motion": "^12.36.0",
         "input-otp": "^1.4.2",
         "jszip": "^3.10.1",
         "lucide-react": "^0.484.0",
