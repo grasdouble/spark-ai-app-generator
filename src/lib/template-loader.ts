@@ -15,7 +15,7 @@ export interface TemplateManifest {
   manifest: string
 }
 
-const TEMPLATE_BASE = '/spark-template-main-70614e8'
+const TEMPLATE_BASE = `${import.meta.env.BASE_URL}spark-template-main-70614e8`
 
 /**
  * Files excluded from LLM context injection to save tokens.

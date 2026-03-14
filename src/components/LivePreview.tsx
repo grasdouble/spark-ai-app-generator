@@ -60,7 +60,7 @@ declare global { interface Window { __esbuildReady__?: Promise<void> } }
 function getEsbuild(): Promise<void> {
   if (!window.__esbuildReady__) {
     window.__esbuildReady__ = esbuild.initialize({
-      wasmURL: '/esbuild.wasm',
+      wasmURL: `${import.meta.env.BASE_URL}esbuild.wasm`,
     })
   }
   return window.__esbuildReady__!

@@ -55,7 +55,7 @@ export const githubModelsProvider: AIProvider = {
   },
 
   async loadModelConfigs(): Promise<ModelConfig[]> {
-    const res = await fetch('/github-model-configs.json')
+    const res = await fetch(`${import.meta.env.BASE_URL}github-model-configs.json`)
     if (!res.ok) throw new Error(`Failed to fetch model configs: ${res.status}`)
     return res.json()
   },

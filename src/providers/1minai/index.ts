@@ -188,7 +188,7 @@ export const oneMinAiProvider: AIProvider = {
   },
 
   async loadModelConfigs(): Promise<ModelConfig[]> {
-    const res = await fetch('/1minai-model-configs.json')
+    const res = await fetch(`${import.meta.env.BASE_URL}1minai-model-configs.json`)
     if (!res.ok) throw new Error(`Failed to fetch 1min.ai model configs: ${res.status}`)
     return res.json()
   },
